@@ -23,18 +23,26 @@ window.__ModuleLoader__.load({
 		 * template carries that track's dynamic width and CSS cannot reproduce
 		 * it; the rail keeps its shipped reopen toggle in that state.
 		 *
-		 * Mutual exclusion of the two toggles: while the sidebar is expanded (or
+		 * Mutual exclusion of the toggles: while the sidebar is expanded (or
 		 * collapsed-with-rail, the right-track case) the sidebar's own button is
-		 * the only toggle, and the header button stays display:none. Only when
+		 * the only toggle, and both reopen controls stay display:none. Only when
 		 * the sidebar is fully hidden — the same two-attribute condition as the
-		 * grid override — does the header button appear as the reopen control,
-		 * so exactly one toggle is visible in every state. The visibility rule
-		 * outranks the base rule, so the platform guards need !important; the
-		 * desktop shells keep their own window-chrome toggle (and the
-		 * windows-titlebar one is fixed-position, always reachable).
+		 * grid override — does a reopen control appear, so exactly one toggle is
+		 * visible in every state. The primary reopen control lives in the
+		 * conversation header's leading seat; the frame-level fallback (a
+		 * `shell.overlay` entry, see the registration below) covers every main
+		 * view that has no conversation header — Plugin Manager, Settings,
+		 * Automation and any future panel — where that header seat is not
+		 * mounted. The fallback hides itself while the conversation header
+		 * exists and while the right panel is fullscreen (that panel owns the
+		 * screen and its own close control), so the two reopen controls never
+		 * overlap. The visibility rule outranks the base rule, so the platform
+		 * guards need !important; the desktop shells keep their own
+		 * window-chrome toggle (and the windows-titlebar one is
+		 * fixed-position, always reachable).
 		 *
-		 * The header button only ever renders visibly in the collapsed state,
-		 * so its accessible name and tooltip are the static "open" phrasing.
+		 * Both reopen controls render visibly only in the collapsed state, so
+		 * their accessible name and tooltip are the static "open" phrasing.
 		 *
 		 * The animation is a structural clone of the right sidebar's dock
 		 * slide, whose transitions are declared unconditionally rather than
@@ -73,7 +81,9 @@ window.__ModuleLoader__.load({
 		 * row) — the toggle shifts up 11px and right 4px so both buttons sit
 		 * on one line across the sidebar/main boundary and the collapse
 		 * handoff (the sidebar button gliding out, the header button riding
-		 * in with the center column) stays seamless. The selector matches the
+		 * in with the center column) stays seamless. The overlay fallback is
+		 * pinned to the same x/y, so the fallback and the header control are
+		 * the same target in different seats. The selector matches the
 		 * shipped button by its panel-left icon path inside a drag-row div —
 		 * the only such button; the conversation header's copy of the same
 		 * icon lives under `div[data-conversation-header-leading]`, which
@@ -123,22 +133,28 @@ window.__ModuleLoader__.load({
 		 *
 		 * On that same mobile layout, every navigation dismisses the drawer:
 		 * the drawer covers the whole viewport there, so leaving it open
-		 * would hide the conversation just opened — whether the pick was a
-		 * row in the tree or a search result, or a brand-new Session started
-		 * from the drawer's New session button or a Workspace row's action.
-		 * Rather than sniffing the many buttons that start a navigation (and
-		 * the shipped row actions that stopPropagation, which a document
-		 * listener never sees), the dismissal follows the Workspace UI's own
-		 * navigation record: `uiWorkspace.selection` is a snapshot store
-		 * that the Workspace service republishes on every replaceMain and
-		 * clearMain — one notification per main-view change, whatever
-		 * triggered it. The subscription acts only while the mobile
-		 * breakpoint matches and the sidebar is open (read from the frame's
-		 * published `data-sidebar-collapsed`), so desktop keeps the sidebar
-		 * beside the conversation and a collapsed drawer never re-expands
+		 * would hide the main view just opened — a conversation or search
+		 * result from the tree, a brand-new Session from the drawer's New
+		 * session button or a Workspace row's action, and a global panel such
+		 * as Plugins or Settings picked from the panel list. Rather than
+		 * sniffing the many buttons that start a navigation (and the shipped
+		 * row actions that stopPropagation, which a document listener never
+		 * sees), the dismissal follows the two records the shell already
+		 * publishes for exactly these transitions: `uiWorkspace.selection`
+		 * (replaceMain / clearMain) and `ctx.layout.panelInfo` (selectPanel).
+		 * One `dismissDrawer` handler serves both subscriptions, so a new
+		 * surface that reports its navigation through either channel is
+		 * covered without touching the drawer code. It acts only while the
+		 * mobile breakpoint matches and the sidebar is open (read from the
+		 * frame's published `data-sidebar-collapsed`), so desktop keeps the
+		 * sidebar beside the view and a collapsed drawer never re-expands
 		 * from a navigation. Notifications closer together than the settle
 		 * window are folded into one dismissal, so a navigation that
-		 * republishes twice cannot toggle the drawer back open.
+		 * publishes on both records cannot toggle the drawer back open. The
+		 * panel record is a subscription to the whole layout store, so the
+		 * handler also compares `activePanelId` and ignores geometry-only
+		 * notifications; otherwise the collapse write itself would re-enter
+		 * the dismissal and toggle the drawer back open.
 		 */
 		const CSS = [
 			'[data-sidebar-collapsed][data-rightbar-collapsed]{grid-template-columns:0px minmax(0px,1fr) minmax(0px,0px)!important}',
@@ -147,6 +163,9 @@ window.__ModuleLoader__.load({
 			'.shide-toggle:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsh-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}',
 			'[data-sidebar-collapsed][data-rightbar-collapsed] .shide-toggle{display:inline-flex}',
 			'html[data-platform="darwin"] .shide-toggle,html[data-windows-titlebar] .shide-toggle{display:none!important}',
+			'.shide-fallback{position:absolute;top:11px;left:20px}',
+			'[data-sidebar-collapsed][data-rightbar-collapsed]:has([data-conversation-header-leading]) .shide-fallback{display:none!important}',
+			'[data-rightbar-fullscreen] .shide-fallback{display:none!important}',
 			'div[style*="grid-template-columns"]:not([data-dragging]):not([data-rightbar-instant]):not([data-rightbar-fullscreen]){transition:grid-template-columns var(--ds-transition-duration-slow) var(--ds-ease-in-out)}',
 			'div:has(> div[data-window-drag]){transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);animation:none}',
 			'[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child > div{transform:translateX(calc(-1 * var(--shide-sidebar-width, 420px)));visibility:hidden;transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),visibility 0s linear var(--ds-transition-duration-slow)}',
@@ -183,31 +202,74 @@ window.__ModuleLoader__.load({
 		}
 
 		/**
-		 * The sidebar toggle in the conversation header's leading seat, before
-		 * the Session title. The frame fully hides the collapsed rail, so the
-		 * header button is the resident reopen affordance — and the CSS keeps
-		 * it display:none unless the sidebar is fully hidden, so exactly one
-		 * toggle (the sidebar's own, or this one) is visible in any state. The
-		 * button is therefore only ever seen in the collapsed state, so both
-		 * the accessible name and the tooltip carry the static "open"
-		 * phrasing. `t` arrives as a slot prop through the registration's
-		 * `locale` option.
-		 * @param props - slot props plus ctx and the shortcut catalog API.
-		 * @returns the header toggle button.
+		 * The one plugin-side entry point for changing the sidebar state. Every
+		 * trigger this plugin owns — the header toggle, the frame-level
+		 * fallback, and navigation dismissal — goes through this object instead
+		 * of calling the layout service from each component. The published
+		 * frame attribute is the read side, so the controller also agrees with
+		 * triggers this plugin does not own (the shipped sidebar button, the
+		 * keyboard shortcut, and the desktop window-chrome controls): they all
+		 * write the same layout state and therefore publish the same attribute.
+		 * `collapseIfOpen` is idempotent, which lets navigation-dismissal
+		 * subscribers share it without toggling twice.
+		 * @param ctx - the plugin context carrying `ctx.layout`.
+		 * @returns the state reader and the two trigger actions.
 		 */
-		function HeaderToggle({ ctx, t, shortcutApi }) {
+		function createSidebarController(ctx) {
+			/**
+			 * @returns true while the frame reports the sidebar collapsed
+			 * (also true before the shell mounts, when there is nothing to
+			 * expand).
+			 */
+			const isCollapsed = () => {
+				const frame = frameElement();
+				return frame === null || frame === undefined || frame.hasAttribute('data-sidebar-collapsed');
+			};
+			const toggle = () => {
+				ctx.layout.toggleSidebar();
+			};
+			/**
+			 * Collapse only when the published state says the sidebar is open.
+			 * @returns whether this call requested a collapse.
+			 */
+			const collapseIfOpen = () => {
+				if (isCollapsed()) return false;
+				ctx.layout.toggleSidebar();
+				return true;
+			};
+			return { isCollapsed, toggle, collapseIfOpen };
+		}
+
+		/**
+		 * The reopen control, rendered in two seats: the conversation header's
+		 * leading seat (before the Session title) and, as a frame-level
+		 * fallback, the `shell.overlay` list. The frame fully hides the
+		 * collapsed rail, so one of these is the resident reopen affordance —
+		 * the header seat whenever a conversation header exists, the fallback
+		 * whenever the main view has no conversation header. The CSS keeps both
+		 * display:none unless the sidebar is fully hidden and hides the
+		 * fallback while the header seat exists, so exactly one toggle is
+		 * visible in any state. Both are therefore only ever seen in the
+		 * collapsed state, so their accessible name and tooltip carry the
+		 * static "open" phrasing. `t` arrives as a slot prop through each
+		 * registration's `locale` option.
+		 * @param props - slot props plus the controller, the shortcut catalog
+		 * API, and whether this instance is the frame-level fallback.
+		 * @returns the reopen toggle button.
+		 */
+		function SidebarToggle({ controller, t, shortcutApi, fallback }) {
 			const rows = React.useSyncExternalStore(shortcutApi.subscribe, shortcutApi.getSnapshot);
 			const shortcut = rows.find((row) => row !== null && row !== undefined && row.id === 'sidebar.left.toggle');
 			const keys = Array.isArray(shortcut?.keys) ? shortcut.keys : [];
 			const title = keys.length > 0 ? `${t('open')} (${keys.join('+')})` : t('open');
 			return h('button', {
 				type: 'button',
-				className: 'shide-toggle',
+				className: fallback === true ? 'shide-toggle shide-fallback' : 'shide-toggle',
 				title,
 				'aria-label': t('open'),
 				'aria-keyshortcuts': typeof shortcut?.aria === 'string' ? shortcut.aria : undefined,
 				onClick: () => {
-					ctx.layout.toggleSidebar();
+					controller.toggle();
 				}
 			}, h('svg', {
 				viewBox: '0 0 16 16',
@@ -270,10 +332,35 @@ window.__ModuleLoader__.load({
 					subscribe: (listener) => raw.subscribe(listener),
 					getSnapshot: () => raw.getSnapshot()
 				} : FALLBACK_CATALOG;
+				const controller = createSidebarController(ctx);
+				const mobile = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(MOBILE_QUERY) : null;
+				let dismissedAt = 0;
+				/**
+				 * The single dismissal handler for every navigation record. It
+				 * is registered against both the Workspace selection store and
+				 * the layout panel selection, so a navigation reported on
+				 * either — or on both, in one interaction — collapses the
+				 * drawer at most once per settle window.
+				 */
+				const dismissDrawer = () => {
+					if (mobile === null || !mobile.matches) return;
+					const now = Date.now();
+					if (now - dismissedAt < 400) return;
+					const frame = frameElement();
+					if (frame === null || frame === undefined || frame.hasAttribute('data-sidebar-collapsed')) return;
+					dismissedAt = now;
+					controller.collapseIfOpen();
+				};
 				ctx.effect(() => ctx.slots.inject('conversation.header.leading', () => ctx.slots.register({
 					name: 'conversation.header.leading',
 					locale: NS
-				}, (props) => h(HeaderToggle, { ...props, ctx, shortcutApi }))), 'mobile-sidebar: header toggle');
+				}, (props) => h(SidebarToggle, { ...props, controller, shortcutApi }))), 'mobile-sidebar: header toggle');
+				ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+					name: 'shell.overlay',
+					id: 'mobile-sidebar.reopen',
+					order: -100,
+					locale: NS
+				}, (props) => h(SidebarToggle, { ...props, controller, shortcutApi, fallback: true }))), 'mobile-sidebar: fallback toggle');
 				ctx.effect(() => ctx.slots.inject('sidebar.brand.mark', () => ctx.slots.register({
 					name: 'sidebar.brand.mark',
 					priority: -1
@@ -299,27 +386,29 @@ window.__ModuleLoader__.load({
 						observer.disconnect();
 					};
 				}, 'mobile-sidebar: sidebar width capture');
+				ctx.effect(() => {
+					const panelInfo = ctx.layout?.panelInfo;
+					if (panelInfo === null || panelInfo === undefined || typeof panelInfo.subscribe !== 'function' || typeof panelInfo.getSnapshot !== 'function') return;
+					let activePanelId = panelInfo.getSnapshot().activePanelId;
+					const off = panelInfo.subscribe(() => {
+						const next = panelInfo.getSnapshot().activePanelId;
+						if (next === activePanelId) return;
+						activePanelId = next;
+						dismissDrawer();
+					});
+					return () => {
+						off();
+					};
+				}, 'mobile-sidebar: dismiss drawer on panel navigation');
 				ctx.inject(['uiWorkspace'], (scope) => {
 					const selection = scope.uiWorkspace?.selection;
 					if (selection === null || selection === undefined || typeof selection.subscribe !== 'function') return;
-					if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-					if (typeof ctx.layout?.toggleSidebar !== 'function') return;
-					const mobile = window.matchMedia(MOBILE_QUERY);
-					let dismissedAt = 0;
 					scope.effect(() => {
-						const off = selection.subscribe(() => {
-							if (!mobile.matches) return;
-							const now = Date.now();
-							if (now - dismissedAt < 400) return;
-							const frame = frameElement();
-							if (frame === null || frame === undefined || frame.hasAttribute('data-sidebar-collapsed')) return;
-							dismissedAt = now;
-							ctx.layout.toggleSidebar();
-						});
+						const off = selection.subscribe(dismissDrawer);
 						return () => {
 							off();
 						};
-					}, 'mobile-sidebar: dismiss drawer on navigation');
+					}, 'mobile-sidebar: dismiss drawer on workspace navigation');
 				});
 			}
 		};

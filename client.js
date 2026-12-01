@@ -33,13 +33,18 @@ window.__ModuleLoader__.load({
 		 * `shell.overlay` entry, see the registration below) covers every main
 		 * view that has no conversation header — Plugin Manager, Settings,
 		 * Automation and any future panel — where that header seat is not
-		 * mounted. The fallback hides itself while the conversation header
-		 * exists and while the right panel is fullscreen (that panel owns the
-		 * screen and its own close control), so the two reopen controls never
-		 * overlap. The visibility rule outranks the base rule, so the platform
-		 * guards need !important; the desktop shells keep their own
-		 * window-chrome toggle (and the windows-titlebar one is
-		 * fixed-position, always reachable).
+		 * mounted. The fallback hides itself while the conversation header's
+		 * own toggle is mounted (`[data-conversation-header-leading] .shide-toggle`)
+		 * and while the right panel is fullscreen (that panel owns the screen
+		 * and its own close control), so the two reopen controls never overlap
+		 * and another plugin replacing `conversation.header.leading` cannot
+		 * strand the user without a reopen control. Whenever the fallback is
+		 * shown, the center column reserves 48px of top padding so the overlay
+		 * button sits in its own strip above the panel's scrollport instead of
+		 * covering page titles, back buttons, or scrolled content. The
+		 * visibility rule outranks the base rule, so the platform guards need
+		 * !important; the desktop shells keep their own window-chrome toggle
+		 * (and the windows-titlebar one is fixed-position, always reachable).
 		 *
 		 * Both reopen controls render visibly only in the collapsed state, so
 		 * their accessible name and tooltip are the static "open" phrasing.
@@ -47,51 +52,46 @@ window.__ModuleLoader__.load({
 		 * The animation is a structural clone of the right sidebar's dock
 		 * slide, whose transitions are declared unconditionally rather than
 		 * gated on the frame's transient `data-animating` flag: the sidebar
-		 * root (the div whose first child is the brand drag row) always
-		 * carries a transform transition, and the fully-hidden state glides
-		 * it out by exactly the captured sidebar width W with a delayed
-		 * visibility flip — the same closed-dock rule shape the right panel
-		 * uses. The content's edge stays glued to the closing track edge in
-		 * both directions, so the motion matches the right panel's rhythm.
-		 * The width is captured at collapse-start by a MutationObserver on
-		 * the frame's `data-sidebar-collapsed` attribute (published as the
-		 * frame's CSS contract) and written back as the frame-level
-		 * `--shide-sidebar-width` custom property; at that moment the
-		 * sidebar still renders its wide layout with the inline width, so
-		 * the read is exact, and the fixed pixel distance never retargets
-		 * when the sidebar switches to rail layout at its 150ms settle
-		 * point. The frame's track transition is armed unconditionally as
-		 * well, keyed on the frame's inline grid-template-columns style hook
-		 * and honoring the same dragging/instant/fullscreen guards the
-		 * shipped rule uses; the sidebar column also opens its clip while
-		 * fully hidden so the gliding content passes under the center
-		 * column instead of being clipped away mid-slide. The shipped 150ms
-		 * fade is kept — it masks the settle switch — and the rail-mode
-		 * content that mounts at the settle point is held invisible. The
-		 * expand direction has no settle switch, so the content glides back
-		 * in opaque with the root's fade-in keyframes disabled, exactly
-		 * like the right panel's open.
+		 * root (`[data-slot="sidebar"] > div:has(> div[data-window-drag])`,
+		 * bypassing the slot system's boxless `display: contents` wrapper and
+		 * avoiding non-sidebar drag rows such as Plugin Manager's detail top)
+		 * always carries a transform transition, and the fully-hidden state
+		 * glides it out by exactly the captured sidebar width W with a delayed
+		 * visibility flip and pointer-events:none — the same closed-dock rule
+		 * shape the right panel uses. The content's edge stays glued to the
+		 * closing track edge in both directions, so the motion matches the
+		 * right panel's rhythm. The width is captured at collapse-start by a
+		 * MutationObserver on the frame's `data-sidebar-collapsed` attribute
+		 * (published as the frame's CSS contract) and written back as the
+		 * frame-level `--shide-sidebar-width` custom property; at that moment
+		 * the sidebar still renders its wide layout with the inline width, so
+		 * the read is exact, and the fixed pixel distance never retargets when
+		 * the sidebar switches to rail layout at its 150ms settle point. The
+		 * frame's track transition is armed unconditionally as well, keyed on
+		 * the frame's inline grid-template-columns style hook and honoring the
+		 * same dragging/instant/fullscreen guards the shipped rule uses. The
+		 * shipped 150ms fade is kept — it masks the settle switch — and the
+		 * rail-mode content that mounts at the settle point (when React clears
+		 * the inline `width` style) is held invisible via `:not([style*="width"])`.
+		 * The expand direction has no settle switch, so the content glides back
+		 * in opaque with the root's fade-in keyframes disabled, exactly like
+		 * the right panel's open.
 		 *
-		 * The last two rules move the sidebar's own toggle to the head of its
-		 * brand row and align it with the conversation header's toggle: the
-		 * header button sits at x=20 (header padding-left) with its center at
-		 * y=25 (header padding-top 10 plus the 30px title row), while the
-		 * shipped brand row places the toggle at x=16 (root padding 12 + row
-		 * padding 4) with its center at y=36 (root padding-top 6 plus the 60px
-		 * row) — the toggle shifts up 11px and right 4px so both buttons sit
-		 * on one line across the sidebar/main boundary and the collapse
-		 * handoff (the sidebar button gliding out, the header button riding
-		 * in with the center column) stays seamless. The overlay fallback is
-		 * pinned to the same x/y, so the fallback and the header control are
-		 * the same target in different seats. The selector matches the
-		 * shipped button by its panel-left icon path inside a drag-row div —
-		 * the only such button; the conversation header's copy of the same
-		 * icon lives under `div[data-conversation-header-leading]`, which
-		 * carries no drag attribute, so it is unaffected. `position:relative`
-		 * shifts the visual box only (the shipped icon button is already
-		 * relative); the html guards keep desktop shells' own toggle chrome
-		 * untouched, and other drag rows (plugin-manager detail top) hold no
-		 * panel-left icon.
+		 * The brand-row toggle rules are split by layout mode: while the
+		 * sidebar is in wide layout (`div[style*="width"]`), the sidebar's own
+		 * toggle moves to the head of its brand row and aligns with the
+		 * conversation header's toggle (the header button sits at x=20 with its
+		 * center at y=25, while the shipped brand row places it at x=16, y=36,
+		 * so shifting up 11px and right 4px aligns both across the boundary).
+		 * When the right panel reserves a track and the frame falls back to the
+		 * shipped 56px rail (`div:not([style*="width"])`), the offset stays off
+		 * and the toggle's panel-left icon is kept visible so emptying
+		 * `sidebar.brand.mark` never leaves an invisible rail button. The
+		 * overlay fallback is pinned to the same x/y, so the fallback and the
+		 * header control are the same target in different seats. The selector
+		 * is scoped to `[data-slot="sidebar"]` and matches the shipped button
+		 * by its panel-left icon path inside a drag-row div; the html guards
+		 * keep desktop shells' own toggle chrome untouched.
 		 *
 		 * With both brand occupants empty, the identity button in the brand
 		 * row would remain an invisible click target (the shipped row starts
@@ -124,9 +124,10 @@ window.__ModuleLoader__.load({
 		 * depth. Closed, the overlay root is parked one full viewport width to
 		 * the left with a delayed visibility flip and pointer-events:none, so
 		 * the parked drawer can never intercept the header's reopen button;
-		 * the boxless wrapper keeps carrying the general collapsed-state
-		 * visibility (hidden inherits to the root), which leaves the desktop
-		 * collapse path exactly as before. At 768px and up the original track
+		 * both desktop and mobile collapse rules target the real sidebar root
+		 * beneath `[data-slot="sidebar"]`, so transform, visibility, and rail
+		 * suppression act on the actual box rather than the boxless slot
+		 * wrapper. At 768px and up the original track
 		 * push and expanded width stay untouched. The threshold matches the right panel's own <768
 		 * autoFullscreen rule; the shell draws no page scrollbar, so the
 		 * viewport width and the frame width agree.
@@ -160,21 +161,22 @@ window.__ModuleLoader__.load({
 			'[data-sidebar-collapsed][data-rightbar-collapsed]{grid-template-columns:0px minmax(0px,1fr) minmax(0px,0px)!important}',
 			'.shide-toggle{border-radius:var(--dsw-radius-sm);cursor:pointer;width:28px;height:28px;margin:0;padding:0;border:none;color:var(--dsw-alias-label-secondary);background:0 0;flex:none;justify-content:center;align-items:center;display:none;position:relative;font:inherit}',
 			'.shide-toggle:hover{background:var(--dsw-alias-interactive-bg-hover)}',
-			'.shide-toggle:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsh-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}',
+			'.shide-toggle:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}',
 			'[data-sidebar-collapsed][data-rightbar-collapsed] .shide-toggle{display:inline-flex}',
 			'html[data-platform="darwin"] .shide-toggle,html[data-windows-titlebar] .shide-toggle{display:none!important}',
 			'.shide-fallback{position:absolute;top:11px;left:20px}',
-			'[data-sidebar-collapsed][data-rightbar-collapsed]:has([data-conversation-header-leading]) .shide-fallback{display:none!important}',
+			'[data-sidebar-collapsed][data-rightbar-collapsed]:has([data-conversation-header-leading] .shide-toggle) .shide-fallback{display:none!important}',
 			'[data-rightbar-fullscreen] .shide-fallback{display:none!important}',
+			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-sidebar-collapsed][data-rightbar-collapsed]:not([data-rightbar-fullscreen]):not(:has([data-conversation-header-leading] .shide-toggle)) > div:has(> [data-slot="main"]){box-sizing:border-box;padding-top:48px}',
 			'div[style*="grid-template-columns"]:not([data-dragging]):not([data-rightbar-instant]):not([data-rightbar-fullscreen]){transition:grid-template-columns var(--ds-transition-duration-slow) var(--ds-ease-in-out)}',
-			'div:has(> div[data-window-drag]){transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);animation:none}',
-			'[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child > div{transform:translateX(calc(-1 * var(--shide-sidebar-width, 420px)));visibility:hidden;transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),visibility 0s linear var(--ds-transition-duration-slow)}',
-			'[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child{overflow:visible}',
-			'[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child > div:not([style]) > *{opacity:0;animation:none}',
-			'@media (prefers-reduced-motion:reduce){div[style*="grid-template-columns"]:not([data-dragging]):not([data-rightbar-instant]):not([data-rightbar-fullscreen]),div:has(> div[data-window-drag]),[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child > div{transition:none}}',
-			'@media (max-width:767px){div[style*="grid-template-columns"][data-rightbar-collapsed]{grid-template-columns:0px minmax(0px,1fr) minmax(0px,0px)!important}div[style*="grid-template-columns"][data-rightbar-collapsed] > div:first-child{overflow:visible}div[style*="grid-template-columns"][data-rightbar-collapsed] > div:first-child div:has(> div[data-window-drag]){position:absolute;top:0;bottom:0;left:0;width:100vw!important;z-index:20}div[style*="grid-template-columns"][data-rightbar-collapsed][data-sidebar-collapsed] > div:first-child div:has(> div[data-window-drag]){transform:translateX(-100vw);pointer-events:none}}',
-			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) div[data-window-drag] > button:has(svg path[d="M5.5 1.5V14.5"]){order:-1;position:relative;top:-11px;left:4px}',
-			'div[data-window-drag] > button:has(.shide-empty-name){visibility:hidden}'
+			'[data-slot="sidebar"] > div:has(> div[data-window-drag]){transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);animation:none}',
+			'[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child [data-slot="sidebar"] > div:has(> div[data-window-drag]){transform:translateX(calc(-1 * var(--shide-sidebar-width, 280px)));visibility:hidden;pointer-events:none;transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),visibility 0s linear var(--ds-transition-duration-slow)}',
+			'[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child [data-slot="sidebar"] > div:has(> div[data-window-drag]):not([style*="width"]) > *{opacity:0;animation:none}',
+			'@media (prefers-reduced-motion:reduce){div[style*="grid-template-columns"]:not([data-dragging]):not([data-rightbar-instant]):not([data-rightbar-fullscreen]),[data-slot="sidebar"] > div:has(> div[data-window-drag]),[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child [data-slot="sidebar"] > div:has(> div[data-window-drag]){transition:none}}',
+			'@media (max-width:767px){div[style*="grid-template-columns"][data-rightbar-collapsed]{grid-template-columns:0px minmax(0px,1fr) minmax(0px,0px)!important}div[style*="grid-template-columns"][data-rightbar-collapsed] > div:first-child{overflow:visible}div[style*="grid-template-columns"][data-rightbar-collapsed] > div:first-child [data-slot="sidebar"] > div:has(> div[data-window-drag]){position:absolute;top:0;bottom:0;left:0;width:100vw!important;z-index:20}div[style*="grid-template-columns"][data-rightbar-collapsed][data-sidebar-collapsed] > div:first-child [data-slot="sidebar"] > div:has(> div[data-window-drag]){transform:translateX(-100vw);pointer-events:none}html:not([data-platform="darwin"]):not([data-windows-titlebar]) div[style*="grid-template-columns"][data-rightbar-collapsed]:not([data-rightbar-fullscreen]):not(:has([data-conversation-header-leading] .shide-toggle)) > div:has(> [data-slot="main"]){box-sizing:border-box;padding-top:48px}}',
+			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag] > button:has(svg path[d="M5.5 1.5V14.5"]){order:-1;position:relative;top:-11px;left:4px}',
+			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div:not([style*="width"]) > div[data-window-drag] > button:has(.shide-empty-mark) svg:has(path[d="M5.5 1.5V14.5"]){display:inline}',
+			'[data-slot="sidebar"] div[data-window-drag] > button:has(.shide-empty-name){visibility:hidden}'
 		].join('\n');
 
 		/** Stable empty catalog for the missing-service fallback. */
@@ -277,7 +279,7 @@ window.__ModuleLoader__.load({
 				height: 16,
 				fill: 'none',
 				'aria-hidden': true,
-				'stroke-width': 1
+				strokeWidth: 1
 			}, h('path', {
 				d: 'M13.5 1.5H2.5C1.94772 1.5 1.5 1.94772 1.5 2.5V13.5C1.5 14.0523 1.94772 14.5 2.5 14.5H13.5C14.0523 14.5 14.5 14.0523 14.5 13.5V2.5C14.5 1.94772 14.0523 1.5 13.5 1.5Z',
 				stroke: 'currentColor'
@@ -384,6 +386,7 @@ window.__ModuleLoader__.load({
 					observer.observe(mount, { subtree: true, attributeFilter: ['data-sidebar-collapsed'] });
 					return () => {
 						observer.disconnect();
+						frameElement()?.style.removeProperty('--shide-sidebar-width');
 					};
 				}, 'mobile-sidebar: sidebar width capture');
 				ctx.effect(() => {

@@ -117,9 +117,40 @@ window.__ModuleLoader__.load({
 		 * `document.body` observer for the Settings modal — avoiding private
 		 * `uiWorkspace.selection` and time-based throttling via an idempotent
 		 * pending-state lock in `createSidebarController`.
+		 *
+		 * Mobile Settings modal (`@media (width < 768px)`): the shipped
+		 * Settings dialog renders a fixed 188px left `<nav>` beside the content
+		 * column inside `max-width: calc(100vw - 48px)`, crushing the right
+		 * content pane on phones. Below 768px, `[role="dialog"][data-shortcut-modal="settings"]`
+		 * switches to a full-viewport 3-row × 2-column CSS Grid (using
+		 * `display: contents` on `> nav` and `> nav + div` so React's DOM stays
+		 * untouched; note that Safari / WKWebView < 17 drops the `<nav>`
+		 * landmark role under `display: contents`, an intentional tradeoff to
+		 * avoid mutating React-owned modal nodes):
+		 * - Row 1 pairs the title with header actions (no-wrap buttons,
+		 *   shrinkable alert text) and a 44×44 touch-target close button,
+		 *   respecting `--dsh-frame-chrome-top` (Windows), `--dsh-frame-top-clearance`
+		 *   (non-fullscreen macOS), and `env(safe-area-inset-*)`.
+		 * - Row 2 turns the section list into a single horizontal scrollable
+		 *   tab strip with edge-fade overflow indicators (`data-shide-fade-*`)
+		 *   and container-local `scrollTo` (avoiding `scrollIntoView` visual-
+		 *   viewport shifts on iOS Safari) triggered on open, section switch,
+		 *   and resize/orientation change.
+		 * - Row 3 gives the active section 100% width with a crisp top divider,
+		 *   safe-area bottom/inline padding, reclaimed general-row text padding
+		 *   (`:has(> div)`), stacked `FontFamilyRow` inputs, non-primitive
+		 *   horizontal `[role="tablist"]` bars (excluding `SegmentedControl` /
+		 *   `Tabs` with `> span[aria-hidden="true"]` indicators), wrappable
+		 *   `PluginInventory` group headers, and tightened `ModelsSection`
+		 *   cards with two-row model editing below 520px.
 		 */
 		const FRAME_SEL = ':is([data-shide-frame],div:has(> [data-rightbar-col]),div[style*="grid-template-columns"]:has([data-slot="sidebar"]))';
 		const SIDEBAR_ROOT_SEL = '[data-slot="sidebar"] > div:has(> div[data-window-drag])';
+		const SETTINGS_MODAL_SEL = '[role="dialog"][data-shortcut-modal="settings"]';
+		const SETTINGS_PLAIN_TABLIST_SEL = `${SETTINGS_MODAL_SEL} [role="tablist"]:not(:has(> span[aria-hidden="true"]))`;
+		const SETTINGS_PLUGIN_GROUP_ROW_SEL = `${SETTINGS_MODAL_SEL} [data-slot="settings.plugins.tab"] div:has(> button[aria-expanded][aria-controls] + div)`;
+		const SETTINGS_MODEL_CARD_SEL = `${SETTINGS_MODAL_SEL} li:has(> [data-slot="settings.models.provider-card"])`;
+		const SETTINGS_MODEL_ROW_SEL = `${SETTINGS_MODAL_SEL} div:has(> input[type="text"] + input[type="text"] + button)`;
 		/**
 		 * Stacking contract inside AppFrame (verified against DSH 0.2.1-rc.5):
 		 *   10  docked rightbar (--dsh-dockkit-dock-layer)
@@ -142,6 +173,50 @@ window.__ModuleLoader__.load({
 			`html:not([data-platform="darwin"]):not([data-windows-titlebar]) ${frame}[data-rightbar-collapsed]:not([data-rightbar-fullscreen]):not(:has([data-conversation-header-leading] .shide-toggle)) > div:has(> [data-slot="main"]){box-sizing:border-box;padding-top:48px}`
 		].join('');
 
+		const mobileSettingsRules = [
+			`${SETTINGS_MODAL_SEL}{box-sizing:border-box;display:grid;grid-template-columns:minmax(0,auto) minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);width:100%;max-width:100%;height:calc(100% - var(--dsh-frame-chrome-top,0px));max-height:calc(100% - var(--dsh-frame-chrome-top,0px));margin-top:var(--dsh-frame-chrome-top,0px);padding-top:env(safe-area-inset-top,0px);border-radius:0;box-shadow:none}`,
+			`html[data-platform="darwin"]:not([data-fullscreen]) ${SETTINGS_MODAL_SEL}{padding-top:max(var(--dsh-frame-top-clearance,48px),env(safe-area-inset-top,0px))}`,
+			`${SETTINGS_MODAL_SEL} > nav,${SETTINGS_MODAL_SEL} > nav + div{display:contents}`,
+			`${SETTINGS_MODAL_SEL} > nav > div:first-child{box-sizing:border-box;grid-column:1;grid-row:1;display:flex;align-items:center;min-height:48px;padding:8px 8px 4px max(16px,env(safe-area-inset-left,0px));white-space:nowrap}`,
+			`${SETTINGS_MODAL_SEL} > nav + div > div:first-child{box-sizing:border-box;grid-column:2;grid-row:1;display:flex;align-items:center;justify-content:flex-end;gap:14px;height:auto;min-height:48px;min-width:0;padding:8px max(12px,env(safe-area-inset-right,0px)) 4px 8px}`,
+			`${SETTINGS_MODAL_SEL} > nav + div > div:first-child > div:first-child button{white-space:nowrap;flex:none}`,
+			`${SETTINGS_MODAL_SEL} > nav + div > div:first-child > div:first-child [role="alert"]{min-width:0;flex:1 1 0;max-width:none}`,
+			`${SETTINGS_MODAL_SEL} > nav + div > div:first-child > button:last-child{position:relative;flex:none}`,
+			`${SETTINGS_MODAL_SEL} > nav + div > div:first-child > button:last-child::after{content:"";position:absolute;inset:-8px}`,
+			`${SETTINGS_MODAL_SEL} > nav > div:last-child{box-sizing:border-box;grid-column:1/-1;grid-row:2;display:flex;flex-direction:row;align-items:center;gap:4px;padding:4px max(12px,env(safe-area-inset-right,0px)) 10px max(12px,env(safe-area-inset-left,0px));overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain;scroll-padding-inline:28px;-webkit-overflow-scrolling:touch}`,
+			`${SETTINGS_MODAL_SEL} > nav > div:last-child::-webkit-scrollbar{display:none}`,
+			`${SETTINGS_MODAL_SEL} > nav > div:last-child[data-shide-fade-right]:not([data-shide-fade-left]){-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}`,
+			`${SETTINGS_MODAL_SEL} > nav > div:last-child[data-shide-fade-left]:not([data-shide-fade-right]){-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 28px),transparent)}`,
+			`${SETTINGS_MODAL_SEL} > nav > div:last-child[data-shide-fade-left][data-shide-fade-right]{-webkit-mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,transparent,#000 28px,#000 calc(100% - 28px),transparent)}`,
+			`${SETTINGS_MODAL_SEL} > nav > div:last-child > button{flex:none;width:auto;height:38px;padding:0 12px;gap:6px;font-size:13px;line-height:20px;white-space:nowrap}`,
+			`${SETTINGS_MODAL_SEL} > nav > div:last-child > button[aria-current="true"]{font-weight:500}`,
+			`${SETTINGS_MODAL_SEL} > nav > div:last-child > button > span{flex:none;overflow:visible;text-overflow:clip}`,
+			`${SETTINGS_MODAL_SEL} > nav + div > div:last-child{box-sizing:border-box;grid-column:1/-1;grid-row:3;min-width:0;min-height:0;border-top:.5px solid var(--dsw-alias-border-l2);padding:12px max(16px,env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));overflow-y:auto;overscroll-behavior:contain}`,
+			`${SETTINGS_MODAL_SEL} [data-slot="settings.general.item"] > div > div:first-child:not(:last-child):has(> div),${SETTINGS_MODAL_SEL} [data-slot="settings.general.item"] > div > div > div:first-child:not(:last-child):has(> div),${SETTINGS_MODAL_SEL} [data-slot="settings.general.item"] > div > div > div > div:first-child:not(:last-child):has(> div){padding-right:0}`,
+			`${SETTINGS_MODAL_SEL} [data-slot="settings.general.item"] div:has(> span > input){flex-direction:column;align-items:stretch;gap:10px}`,
+			`${SETTINGS_MODAL_SEL} [data-slot="settings.general.item"] div:has(> span > input) > span:has(> input){box-sizing:border-box;flex:none;width:100%}`,
+			`${SETTINGS_PLAIN_TABLIST_SEL}{gap:16px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}`,
+			`${SETTINGS_PLAIN_TABLIST_SEL}::-webkit-scrollbar{display:none}`,
+			`${SETTINGS_PLAIN_TABLIST_SEL} > [role="tab"]{flex:none;white-space:nowrap}`,
+			`${SETTINGS_PLAIN_TABLIST_SEL} > [role="tab"]::after{bottom:0}`,
+			`${SETTINGS_PLAIN_TABLIST_SEL} > [role="tab"]:focus-visible{outline-offset:-2px}`,
+			`${SETTINGS_PLUGIN_GROUP_ROW_SEL}{flex-wrap:wrap}`,
+			`${SETTINGS_PLUGIN_GROUP_ROW_SEL} > div{min-width:0;max-width:100%}`,
+			`${SETTINGS_PLUGIN_GROUP_ROW_SEL} > div > :first-child,${SETTINGS_PLUGIN_GROUP_ROW_SEL} > div button{box-sizing:border-box;min-width:0;max-width:100%}`,
+			`${SETTINGS_PLUGIN_GROUP_ROW_SEL} > div button > span{min-width:0}`,
+			`${SETTINGS_MODEL_CARD_SEL}{padding:12px}`,
+			`${SETTINGS_MODEL_CARD_SEL} > div:first-child:has(> span){flex-wrap:wrap;gap:8px}`,
+			`${SETTINGS_MODEL_CARD_SEL} > div:first-child:has(> span) ~ div:has(input){padding:12px}`
+		].join('');
+
+		const narrowPhoneSettingsRules = [
+			`${SETTINGS_MODEL_ROW_SEL}{grid-template-columns:minmax(0,1fr) auto auto}`,
+			`${SETTINGS_MODEL_ROW_SEL} > input:nth-of-type(1){grid-column:1;grid-row:1}`,
+			`${SETTINGS_MODEL_ROW_SEL} > button:nth-of-type(1){grid-column:2;grid-row:1}`,
+			`${SETTINGS_MODEL_ROW_SEL} > button:nth-of-type(2){grid-column:3;grid-row:1}`,
+			`${SETTINGS_MODEL_ROW_SEL} > input:nth-of-type(2){grid-column:1/-1;grid-row:2}`
+		].join('');
+
 		const CSS = [
 			'[data-sidebar-collapsed][data-rightbar-collapsed]{grid-template-columns:0px minmax(0px,1fr) minmax(0px,0px)!important}',
 			'.shide-toggle{border-radius:var(--dsw-radius-sm);cursor:pointer;width:28px;height:28px;margin:0;padding:0;border:none;color:var(--dsw-alias-label-secondary);background:0 0;flex:none;justify-content:center;align-items:center;display:none;position:relative;font:inherit}',
@@ -159,7 +234,8 @@ window.__ModuleLoader__.load({
 			`[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}{transform:translateX(calc(-1 * var(--shide-sidebar-width, 280px)));visibility:hidden;pointer-events:none;transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),visibility 0s linear var(--ds-transition-duration-slow)}`,
 			`[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}:not([style*="width"]) > *{opacity:0;animation:none}`,
 			`@media (prefers-reduced-motion:reduce){${FRAME_SEL}:not([data-dragging]):not([data-rightbar-instant]):not([data-rightbar-fullscreen]),${SIDEBAR_ROOT_SEL},[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}{transition:none}}`,
-			`@media (width < 768px){${mobileRules(FRAME_SEL)}}`,
+			`@media (width < 768px){${mobileRules(FRAME_SEL)}${mobileSettingsRules}}`,
+			`@media (width < 520px){${narrowPhoneSettingsRules}}`,
 			mobileRules('[data-shide-mobile]'),
 			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag] > button:has(svg path[d="M5.5 1.5V14.5"]),html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag] > button:last-of-type:has(> svg){order:-1;position:relative;top:-11px;left:4px}',
 			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag] > button:not(:last-of-type):not(:has(.shide-empty-name)){margin-left:4px}',
@@ -169,8 +245,11 @@ window.__ModuleLoader__.load({
 			'.shide-config-meta{display:flex;flex-direction:column;gap:4px;min-width:0}',
 			'.shide-config-label{font-size:14px;font-weight:500;line-height:20px;color:var(--dsw-alias-label-primary)}',
 			'.shide-config-desc{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}',
-			'.shide-config-select{flex:none;height:32px;padding:0 10px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer}',
-			'.shide-config-select:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}'
+			'.shide-config-select{box-sizing:border-box;flex:none;height:32px;padding:0 10px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer}',
+			'.shide-config-select:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}',
+			'@media (width < 768px){.shide-config{flex-direction:column;align-items:stretch;gap:10px}.shide-config-select{width:100%}}',
+			'[data-shide-mobile] .shide-config{flex-direction:column;align-items:stretch;gap:10px}',
+			'[data-shide-mobile] .shide-config-select{width:100%}'
 		].join('\n');
 
 		/** Stable empty catalog for the missing-service fallback. */
@@ -268,13 +347,90 @@ window.__ModuleLoader__.load({
 		}
 
 		/**
-		 * Check whether a newly inserted body child contains the Settings modal.
+		 * Locate the Settings modal dialog inside a newly inserted body child.
 		 * @param node - direct child added to document.body.
-		 * @returns true when the Settings dialog is mounted in this subtree.
+		 * @returns the Settings dialog element, or null if absent.
 		 */
-		function containsSettingsModal(node) {
-			if (!(node instanceof Element)) return false;
-			return node.matches('[data-shortcut-modal="settings"]') || node.querySelector('[data-shortcut-modal="settings"]') !== null;
+		function findSettingsModal(node) {
+			if (!(node instanceof Element)) return null;
+			if (node.matches(SETTINGS_MODAL_SEL)) return node;
+			return node.querySelector(SETTINGS_MODAL_SEL);
+		}
+
+		/**
+		 * Locate the horizontal section tab list inside a mounted Settings modal.
+		 * @param modal - mounted Settings dialog element.
+		 * @returns the navList container, or null if unavailable.
+		 */
+		function settingsNavList(modal) {
+			if (!(modal instanceof HTMLElement)) return null;
+			const nav = modal.querySelector('nav');
+			if (!(nav instanceof HTMLElement)) return null;
+			const list = nav.lastElementChild;
+			return list instanceof HTMLElement ? list : null;
+		}
+
+		/**
+		 * Synchronize horizontal overflow edge-fade flags on the Settings tab
+		 * strip so overflowing tabs carry a subtle visual scroll hint without
+		 * dimming when all tabs fit.
+		 * @param navList - the Settings tab strip container.
+		 * @param active - true only on mobile viewports while the modal is open.
+		 */
+		function syncSettingsNavFade(navList, active) {
+			if (!(navList instanceof HTMLElement)) return;
+			if (!active || !navList.isConnected || navList.clientWidth <= 0) {
+				navList.removeAttribute('data-shide-fade-left');
+				navList.removeAttribute('data-shide-fade-right');
+				return;
+			}
+			const hasLeft = navList.scrollLeft > 2;
+			const hasRight = navList.scrollLeft + navList.clientWidth < navList.scrollWidth - 2;
+			if (hasLeft) navList.setAttribute('data-shide-fade-left', '');
+			else navList.removeAttribute('data-shide-fade-left');
+			if (hasRight) navList.setAttribute('data-shide-fade-right', '');
+			else navList.removeAttribute('data-shide-fade-right');
+		}
+
+		/**
+		 * Scroll the active section button inside the Settings horizontal tab
+		 * strip into view using container-local `scrollTo` (never `scrollIntoView`,
+		 * which can shift iOS Safari's visual viewport when zoomed or keyboard-open).
+		 * @param modal - mounted Settings dialog element.
+		 * @param instant - use non-animated scrolling (e.g. on open or resize).
+		 */
+		function scrollActiveSettingsTab(modal, instant) {
+			if (!(modal instanceof HTMLElement) || !modal.isConnected) return;
+			const navList = settingsNavList(modal);
+			if (navList === null) return;
+			const activeTab = navList.querySelector('button[aria-current="true"]');
+			if (activeTab instanceof HTMLElement) {
+				const listRect = navList.getBoundingClientRect();
+				const tabRect = activeTab.getBoundingClientRect();
+				if (listRect.width > 0 && tabRect.width > 0) {
+					const pad = 28;
+					let targetLeft = null;
+					if (tabRect.left < listRect.left + pad) {
+						targetLeft = navList.scrollLeft + (tabRect.left - listRect.left - pad);
+					} else if (tabRect.right > listRect.right - pad) {
+						targetLeft = navList.scrollLeft + (tabRect.right - listRect.right + pad);
+					}
+					if (targetLeft !== null) {
+						const maxScroll = Math.max(0, navList.scrollWidth - navList.clientWidth);
+						const clamped = Math.max(0, Math.min(maxScroll, Math.round(targetLeft)));
+						if (clamped !== Math.round(navList.scrollLeft)) {
+							const reducedMotion = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+							const behavior = instant || reducedMotion ? 'auto' : 'smooth';
+							if (typeof navList.scrollTo === 'function') {
+								navList.scrollTo({ left: clamped, behavior });
+							} else {
+								navList.scrollLeft = clamped;
+							}
+						}
+					}
+				}
+			}
+			syncSettingsNavFade(navList, true);
 		}
 
 		function isRightbarFullscreen(frame) {
@@ -959,21 +1115,123 @@ window.__ModuleLoader__.load({
 				}, 'mobile-sidebar: dismiss drawer on panel navigation');
 				ctx.effect(() => {
 					if (document.body === null || document.body === undefined) return;
+					let activeModal = null;
+					let activeNavList = null;
+					let navObserver = null;
+					let navResizeObserver = null;
+					let scrollRaf = 0;
+					const isMobileViewport = () => (mobile !== null ? mobile.matches : typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT);
+					const cancelScroll = () => {
+						if (scrollRaf !== 0 && typeof cancelAnimationFrame === 'function') {
+							cancelAnimationFrame(scrollRaf);
+							scrollRaf = 0;
+						}
+					};
+					const onNavScroll = () => {
+						if (activeNavList !== null) {
+							syncSettingsNavFade(activeNavList, isMobileViewport());
+						}
+					};
+					const scheduleTabSync = (modal, instant) => {
+						if (!isMobileViewport()) {
+							if (activeNavList !== null) syncSettingsNavFade(activeNavList, false);
+							return;
+						}
+						cancelScroll();
+						if (typeof requestAnimationFrame === 'function') {
+							scrollRaf = requestAnimationFrame(() => {
+								scrollRaf = 0;
+								if (activeModal === modal && isMobileViewport()) {
+									scrollActiveSettingsTab(modal, instant);
+								}
+							});
+						} else {
+							scrollActiveSettingsTab(modal, instant);
+						}
+					};
+					const detachModal = () => {
+						cancelScroll();
+						if (navObserver !== null) {
+							navObserver.disconnect();
+							navObserver = null;
+						}
+						if (navResizeObserver !== null) {
+							navResizeObserver.disconnect();
+							navResizeObserver = null;
+						}
+						if (activeNavList !== null) {
+							activeNavList.removeEventListener('scroll', onNavScroll);
+							syncSettingsNavFade(activeNavList, false);
+							activeNavList = null;
+						}
+						activeModal = null;
+					};
+					const attachModal = (modal) => {
+						if (!modal.isConnected || activeModal === modal) return;
+						detachModal();
+						activeModal = modal;
+						const navList = settingsNavList(modal);
+						if (navList !== null) {
+							activeNavList = navList;
+							navList.addEventListener('scroll', onNavScroll, { passive: true });
+							navObserver = new MutationObserver(() => {
+								scheduleTabSync(modal, false);
+							});
+							navObserver.observe(navList, {
+								attributes: true,
+								attributeFilter: ['aria-current'],
+								childList: true,
+								subtree: true
+							});
+							if (typeof ResizeObserver === 'function') {
+								navResizeObserver = new ResizeObserver(() => {
+									scheduleTabSync(modal, true);
+								});
+								navResizeObserver.observe(navList);
+							}
+						}
+						scheduleTabSync(modal, true);
+					};
+					const initialModal = document.querySelector(SETTINGS_MODAL_SEL);
+					if (initialModal instanceof HTMLElement && initialModal.isConnected) attachModal(initialModal);
 					const modalObserver = new MutationObserver((records) => {
+						let mountedModal = null;
 						for (const record of records) {
 							for (const node of record.addedNodes) {
-								if (containsSettingsModal(node)) {
-									dismissDrawer();
-									return;
+								const modal = findSettingsModal(node);
+								if (modal !== null && modal.isConnected) {
+									mountedModal = modal;
 								}
 							}
 						}
+						if (mountedModal !== null) {
+							dismissDrawer();
+							attachModal(mountedModal);
+						} else if (activeModal !== null && !activeModal.isConnected) {
+							detachModal();
+						}
 					});
 					modalObserver.observe(document.body, { childList: true });
-					return () => {
-						modalObserver.disconnect();
+					const onMobileChange = (event) => {
+						if (activeModal === null) return;
+						if (event.matches) {
+							scheduleTabSync(activeModal, true);
+						} else if (activeNavList !== null) {
+							cancelScroll();
+							syncSettingsNavFade(activeNavList, false);
+						}
 					};
-				}, 'mobile-sidebar: dismiss drawer on settings modal');
+					if (mobile !== null && typeof mobile.addEventListener === 'function') {
+						mobile.addEventListener('change', onMobileChange);
+					}
+					return () => {
+						if (mobile !== null && typeof mobile.removeEventListener === 'function') {
+							mobile.removeEventListener('change', onMobileChange);
+						}
+						modalObserver.disconnect();
+						detachModal();
+					};
+				}, 'mobile-sidebar: settings modal mobile layout and drawer dismissal');
 			}
 		};
 	}

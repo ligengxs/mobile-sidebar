@@ -1,8 +1,8 @@
 {
   "name": "mobile-sidebar",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "private": true,
-  "description": "DeepSeek Harness Web UI plugin: a collapse-to-zero left sidebar with a right-dock-matching glide, a mobile drawer overlay, a frame-level reopen fallback for views without a conversation header, and navigation-dismiss.",
+  "description": "DeepSeek Harness Web UI plugin: a collapse-to-zero left sidebar with a right-dock-matching glide, a mobile drawer overlay, a frame-level reopen fallback for views without a conversation header, navigation-dismiss, and a responsive mobile Settings modal.",
   "license": "MIT",
   "repository": {
     "type": "git",

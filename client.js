@@ -3,13 +3,36 @@ window.__ModuleLoader__.load({
 	factory(require) {
 		const React = require('react');
 		const h = React.createElement;
+		let HostTooltip = null;
+		try {
+			const primitives = require('@deepseek-ai/dsh-client-ui-primitives');
+			if (primitives !== null && primitives !== undefined && typeof primitives.Tooltip === 'function') {
+				HostTooltip = primitives.Tooltip;
+			}
+		} catch {
+			HostTooltip = null;
+		}
 
 		/** Dictionary namespace owned by this plugin. */
 		const NS = 'mobile-sidebar';
 		/** Simplified Chinese dictionary (the key-set source of truth). */
-		const zh = { open: '打开侧边栏' };
+		const zh = {
+			open: '打开侧边栏',
+			'config.hideBrand.label': '侧边栏品牌区',
+			'config.hideBrand.desc': '控制是否隐藏侧边栏顶部的品牌图标与文字（macOS / Windows 桌面端在「自动」模式下自动保留）。',
+			'config.hideBrand.auto': '自动（仅网页端隐藏）',
+			'config.hideBrand.always': '始终隐藏',
+			'config.hideBrand.never': '保留品牌区'
+		};
 		/** English dictionary, checked complete against the zh key set. */
-		const en = { open: 'Open sidebar' };
+		const en = {
+			open: 'Open sidebar',
+			'config.hideBrand.label': 'Sidebar brand area',
+			'config.hideBrand.desc': 'Choose whether to hide the sidebar brand mark and wordmark (desktop macOS / Windows titlebar shells keep it under Auto).',
+			'config.hideBrand.auto': 'Auto (hide on Web only)',
+			'config.hideBrand.always': 'Always hide',
+			'config.hideBrand.never': 'Keep brand'
+		};
 
 		/**
 		 * Frame geometry. The shipped AppFrame keeps a 56px collapsed rail on
@@ -31,23 +54,29 @@ window.__ModuleLoader__.load({
 		 * visible in every state. The primary reopen control lives in the
 		 * conversation header's leading seat; the frame-level fallback (a
 		 * `shell.overlay` entry, see the registration below) covers every main
-		 * view that has no conversation header — Plugin Manager, Settings,
-		 * Automation and any future panel — where that header seat is not
-		 * mounted. The fallback hides itself while the conversation header's
-		 * own toggle is mounted (`[data-conversation-header-leading] .shide-toggle`)
-		 * and while the right panel is fullscreen (that panel owns the screen
-		 * and its own close control), so the two reopen controls never overlap
-		 * and another plugin replacing `conversation.header.leading` cannot
-		 * strand the user without a reopen control. Whenever the fallback is
-		 * shown, the center column reserves 48px of top padding so the overlay
-		 * button sits in its own strip above the panel's scrollport instead of
-		 * covering page titles, back buttons, or scrolled content. The
-		 * visibility rule outranks the base rule, so the platform guards need
-		 * !important; the desktop shells keep their own window-chrome toggle
-		 * (and the windows-titlebar one is fixed-position, always reachable).
+		 * view that has no conversation header — Plugin Manager, Automation and
+		 * any future panel — where that header seat is not mounted (Settings is
+		 * a `document.body`-portaled modal rather than a main panel, so the
+		 * underlying main view retains its own header or fallback). The fallback
+		 * hides itself while the conversation header's own toggle is mounted
+		 * (`[data-conversation-header-leading] .shide-toggle`) and while the
+		 * right panel is fullscreen (that panel owns the screen and its own
+		 * close control), so the two reopen controls never overlap and another
+		 * plugin replacing `conversation.header.leading` cannot strand the user
+		 * without a reopen control. Whenever the fallback is shown, the center
+		 * column reserves 48px of top padding so the overlay button sits in its
+		 * own strip above the panel's scrollport instead of covering page
+		 * titles, back buttons, or scrolled content. The visibility rule
+		 * outranks the base rule, so the platform guards need !important; the
+		 * desktop shells keep their own window-chrome toggle (and the
+		 * windows-titlebar one is fixed-position, always reachable).
 		 *
 		 * Both reopen controls render visibly only in the collapsed state, so
-		 * their accessible name and tooltip are the static "open" phrasing.
+		 * their accessible name and tooltip carry the static "open" phrasing.
+		 * On sessionless conversation headers (`headerSessionless`), where the
+		 * header drops top padding and renders an empty title row, the toggle
+		 * receives an 11px top margin so it stays aligned at (top: 11px, left:
+		 * 20px) across expanded, sessioned, sessionless, and fallback states.
 		 *
 		 * The animation is a structural clone of the right sidebar's dock
 		 * slide, whose transitions are declared unconditionally rather than
@@ -58,105 +87,61 @@ window.__ModuleLoader__.load({
 		 * always carries a transform transition, and the fully-hidden state
 		 * glides it out by exactly the captured sidebar width W with a delayed
 		 * visibility flip and pointer-events:none — the same closed-dock rule
-		 * shape the right panel uses. The content's edge stays glued to the
-		 * closing track edge in both directions, so the motion matches the
-		 * right panel's rhythm. The width is captured at collapse-start by a
-		 * MutationObserver on the frame's `data-sidebar-collapsed` attribute
-		 * (published as the frame's CSS contract) and written back as the
-		 * frame-level `--shide-sidebar-width` custom property; at that moment
-		 * the sidebar still renders its wide layout with the inline width, so
-		 * the read is exact, and the fixed pixel distance never retargets when
-		 * the sidebar switches to rail layout at its 150ms settle point. The
-		 * frame's track transition is armed unconditionally as well, keyed on
-		 * the frame's inline grid-template-columns style hook and honoring the
-		 * same dragging/instant/fullscreen guards the shipped rule uses. The
-		 * shipped 150ms fade is kept — it masks the settle switch — and the
-		 * rail-mode content that mounts at the settle point (when React clears
-		 * the inline `width` style) is held invisible via `:not([style*="width"])`.
-		 * The expand direction has no settle switch, so the content glides back
-		 * in opaque with the root's fade-in keyframes disabled, exactly like
-		 * the right panel's open.
+		 * shape the right panel uses. The width is captured at collapse-start
+		 * by a frame-scoped MutationObserver on `AppFrame` reading inline
+		 * `style.width` (or ResizeObserver cache) without synchronous reflow,
+		 * and written as `--shide-sidebar-width`. The rail-mode content that
+		 * mounts at the 150ms settle point (when React clears inline `width`)
+		 * is held invisible via `:not([style*="width"])`.
 		 *
-		 * The brand-row toggle rules are split by layout mode: while the
-		 * sidebar is in wide layout (`div[style*="width"]`), the sidebar's own
-		 * toggle moves to the head of its brand row and aligns with the
-		 * conversation header's toggle (the header button sits at x=20 with its
-		 * center at y=25, while the shipped brand row places it at x=16, y=36,
-		 * so shifting up 11px and right 4px aligns both across the boundary).
-		 * When the right panel reserves a track and the frame falls back to the
-		 * shipped 56px rail (`div:not([style*="width"])`), the offset stays off
-		 * and the toggle's panel-left icon is kept visible so emptying
-		 * `sidebar.brand.mark` never leaves an invisible rail button. The
-		 * overlay fallback is pinned to the same x/y, so the fallback and the
-		 * header control are the same target in different seats. The selector
-		 * is scoped to `[data-slot="sidebar"]` and matches the shipped button
-		 * by its panel-left icon path inside a drag-row div; the html guards
-		 * keep desktop shells' own toggle chrome untouched.
+		 * Brand visibility is configurable (`hideBrand`: `auto` | `always` |
+		 * `never`, exposed in Plugin Manager via `plugins.bundle.config`). Under
+		 * `auto`, desktop shells (`darwin` / `windows-titlebar`) are exempted so
+		 * their brand artwork, version badge, and click-to-new-session stay
+		 * intact; on Web, shadowing both brand slots leaves the identity button
+		 * `visibility:hidden` while shifting the wide toggle to (top: 11px,
+		 * left: 20px). When the brand is kept on Web (`never`), extra margin
+		 * keeps the toggle and brand cleanly separated without overlap.
 		 *
-		 * With both brand occupants empty, the identity button in the brand
-		 * row would remain an invisible click target (the shipped row starts
-		 * a new session when clicked) occupying the row's flex space, so the
-		 * final rule holds it at visibility:hidden: the layout filler stays
-		 * (keeping the toggle at the row head), but the row no longer traps
-		 * clicks or exposes the empty control to assistive tech. The rule
-		 * keys on the empty name occupant's marker class — only the identity
-		 * button contains the name slot (the collapsed rail's mark badge does
-		 * not), and a plain single-level :has() is used because nested
-		 * :has() selectors are invalid and would drop the whole rule.
-		 *
-		 * Below 768px the sidebar clones the right dock's mobile presentation.
-		 * The right panel derives fullscreen from the frame width
-		 * (autoFullscreen = viewportWidth < 768), never takes a track in that
-		 * state, and slides over the conversation at the full viewport width;
-		 * on wider frames it pushes the center by reserving its track. The
-		 * left column gets the same split here: on mobile the frame keeps the
-		 * sidebar track at zero and the sidebar root becomes an overlay
-		 * anchored to the frame's left edge at width:100vw — an explicit
-		 * viewport width, exactly like the right panel's own width:100vw, so
-		 * the overlay never depends on which ancestor happens to be the
-		 * absolute containing block. The root is targeted through
-		 * `div:has(> div[data-window-drag])` rather than as the column's first
-		 * div child, because the slot system wraps the sidebar occupant in a
-		 * `display:contents` div (inline `display: contents;`): that wrapper
-		 * generates no box, so positioning it does nothing and the real root
-		 * would stay inside the zero-width column, painted under the opaque
-		 * center column. The drag-row parent is the real root at any wrapper
-		 * depth. Closed, the overlay root is parked one full viewport width to
-		 * the left with a delayed visibility flip and pointer-events:none, so
-		 * the parked drawer can never intercept the header's reopen button;
-		 * both desktop and mobile collapse rules target the real sidebar root
-		 * beneath `[data-slot="sidebar"]`, so transform, visibility, and rail
-		 * suppression act on the actual box rather than the boxless slot
-		 * wrapper. At 768px and up the original track
-		 * push and expanded width stay untouched. The threshold matches the right panel's own <768
-		 * autoFullscreen rule; the shell draws no page scrollbar, so the
-		 * viewport width and the frame width agree.
-		 *
-		 * On that same mobile layout, every navigation dismisses the drawer:
-		 * the drawer covers the whole viewport there, so leaving it open
-		 * would hide the main view just opened — a conversation or search
-		 * result from the tree, a brand-new Session from the drawer's New
-		 * session button or a Workspace row's action, and a global panel such
-		 * as Plugins or Settings picked from the panel list. Rather than
-		 * sniffing the many buttons that start a navigation (and the shipped
-		 * row actions that stopPropagation, which a document listener never
-		 * sees), the dismissal follows the two records the shell already
-		 * publishes for exactly these transitions: `uiWorkspace.selection`
-		 * (replaceMain / clearMain) and `ctx.layout.panelInfo` (selectPanel).
-		 * One `dismissDrawer` handler serves both subscriptions, so a new
-		 * surface that reports its navigation through either channel is
-		 * covered without touching the drawer code. It acts only while the
-		 * mobile breakpoint matches and the sidebar is open (read from the
-		 * frame's published `data-sidebar-collapsed`), so desktop keeps the
-		 * sidebar beside the view and a collapsed drawer never re-expands
-		 * from a navigation. Notifications closer together than the settle
-		 * window are folded into one dismissal, so a navigation that
-		 * publishes on both records cannot toggle the drawer back open. The
-		 * panel record is a subscription to the whole layout store, so the
-		 * handler also compares `activePanelId` and ignores geometry-only
-		 * notifications; otherwise the collapse write itself would re-enter
-		 * the dismissal and toggle the drawer back open.
+		 * Below 768px (`@media (width < 768px)` plus `ResizeObserver`-driven
+		 * `[data-shide-mobile]` on `AppFrame`, matching the right dock's exact
+		 * `< 768` rule with no 1px gap), the sidebar becomes a container-relative
+		 * (`width: 100%`, `translateX(-100%)`) overlay drawer at `z-index: 25`
+		 * with the sidebar `DragHandle` hidden, 44×44 touch targets via
+		 * `::after`, `Escape` dismissal, `inert`/`aria-hidden` and focus
+		 * management, and mutual exclusion against `[data-rightbar-fullscreen]`.
+		 * Mobile dismissal uses a capture-phase click listener on
+		 * `[data-slot="sidebar"]` (distinguishing navigation controls from
+		 * folder toggles, inline menus, rename, archive, and search inputs),
+		 * public `ctx.layout.panelInfo` non-null switches, and a shallow
+		 * `document.body` observer for the Settings modal — avoiding private
+		 * `uiWorkspace.selection` and time-based throttling via an idempotent
+		 * pending-state lock in `createSidebarController`.
 		 */
+		const FRAME_SEL = ':is([data-shide-frame],div:has(> [data-rightbar-col]),div[style*="grid-template-columns"]:has([data-slot="sidebar"]))';
+		const SIDEBAR_ROOT_SEL = '[data-slot="sidebar"] > div:has(> div[data-window-drag])';
+		/**
+		 * Stacking contract inside AppFrame (verified against DSH 0.2.1-rc.5):
+		 *   10  docked rightbar (--dsh-dockkit-dock-layer)
+		 *   11  AppFrame DragHandle (hidden on mobile by the rule below)
+		 *   15  darwin leadingSeat
+		 *   20  shell.overlay (.pI_x6G_overlayLayer)
+		 *   25  mobile left drawer (above shell.overlay, below rightbar/modals)
+		 *   40  fullscreen rightbar (--dsh-dockkit-dock-layer: 40; mutually exclusive)
+		 *  100  tooltips & hover cards (1100 when portaled)
+		 * 1000  modals & dialogs (Settings, ConfirmModal — portaled to document.body)
+		 * 1100  toasts & portaled menus (fixed on document.body)
+		 */
+		const mobileRules = (frame) => [
+			`${frame}[data-rightbar-collapsed]{grid-template-columns:0px minmax(0px,1fr) minmax(0px,0px)!important}`,
+			`${frame}[data-rightbar-collapsed] > div:first-child{overflow:visible}`,
+			`${frame}[data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}{position:absolute;top:0;bottom:0;left:0;width:100%!important;z-index:25}`,
+			`${frame}[data-rightbar-collapsed][data-sidebar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}{transform:translateX(-100%);pointer-events:none}`,
+			`${frame}[data-rightbar-collapsed] > [data-side="sidebar"]{display:none!important;pointer-events:none!important}`,
+			`${frame} .shide-toggle::after,${frame} ${SIDEBAR_ROOT_SEL} > div[data-window-drag] > button:has(> svg)::after{content:"";position:absolute;inset:-8px}`,
+			`html:not([data-platform="darwin"]):not([data-windows-titlebar]) ${frame}[data-rightbar-collapsed]:not([data-rightbar-fullscreen]):not(:has([data-conversation-header-leading] .shide-toggle)) > div:has(> [data-slot="main"]){box-sizing:border-box;padding-top:48px}`
+		].join('');
+
 		const CSS = [
 			'[data-sidebar-collapsed][data-rightbar-collapsed]{grid-template-columns:0px minmax(0px,1fr) minmax(0px,0px)!important}',
 			'.shide-toggle{border-radius:var(--dsw-radius-sm);cursor:pointer;width:28px;height:28px;margin:0;padding:0;border:none;color:var(--dsw-alias-label-secondary);background:0 0;flex:none;justify-content:center;align-items:center;display:none;position:relative;font:inherit}',
@@ -166,17 +151,26 @@ window.__ModuleLoader__.load({
 			'html[data-platform="darwin"] .shide-toggle,html[data-windows-titlebar] .shide-toggle{display:none!important}',
 			'.shide-fallback{position:absolute;top:11px;left:20px}',
 			'[data-sidebar-collapsed][data-rightbar-collapsed]:has([data-conversation-header-leading] .shide-toggle) .shide-fallback{display:none!important}',
-			'[data-rightbar-fullscreen] .shide-fallback{display:none!important}',
+			'[data-rightbar-fullscreen] .shide-toggle{display:none!important}',
+			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-sidebar-collapsed][data-rightbar-collapsed] [data-conversation-header-leading]:has(+ div:empty) .shide-toggle{margin-top:11px}',
 			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-sidebar-collapsed][data-rightbar-collapsed]:not([data-rightbar-fullscreen]):not(:has([data-conversation-header-leading] .shide-toggle)) > div:has(> [data-slot="main"]){box-sizing:border-box;padding-top:48px}',
-			'div[style*="grid-template-columns"]:not([data-dragging]):not([data-rightbar-instant]):not([data-rightbar-fullscreen]){transition:grid-template-columns var(--ds-transition-duration-slow) var(--ds-ease-in-out)}',
-			'[data-slot="sidebar"] > div:has(> div[data-window-drag]){transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);animation:none}',
-			'[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child [data-slot="sidebar"] > div:has(> div[data-window-drag]){transform:translateX(calc(-1 * var(--shide-sidebar-width, 280px)));visibility:hidden;pointer-events:none;transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),visibility 0s linear var(--ds-transition-duration-slow)}',
-			'[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child [data-slot="sidebar"] > div:has(> div[data-window-drag]):not([style*="width"]) > *{opacity:0;animation:none}',
-			'@media (prefers-reduced-motion:reduce){div[style*="grid-template-columns"]:not([data-dragging]):not([data-rightbar-instant]):not([data-rightbar-fullscreen]),[data-slot="sidebar"] > div:has(> div[data-window-drag]),[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child [data-slot="sidebar"] > div:has(> div[data-window-drag]){transition:none}}',
-			'@media (max-width:767px){div[style*="grid-template-columns"][data-rightbar-collapsed]{grid-template-columns:0px minmax(0px,1fr) minmax(0px,0px)!important}div[style*="grid-template-columns"][data-rightbar-collapsed] > div:first-child{overflow:visible}div[style*="grid-template-columns"][data-rightbar-collapsed] > div:first-child [data-slot="sidebar"] > div:has(> div[data-window-drag]){position:absolute;top:0;bottom:0;left:0;width:100vw!important;z-index:20}div[style*="grid-template-columns"][data-rightbar-collapsed][data-sidebar-collapsed] > div:first-child [data-slot="sidebar"] > div:has(> div[data-window-drag]){transform:translateX(-100vw);pointer-events:none}html:not([data-platform="darwin"]):not([data-windows-titlebar]) div[style*="grid-template-columns"][data-rightbar-collapsed]:not([data-rightbar-fullscreen]):not(:has([data-conversation-header-leading] .shide-toggle)) > div:has(> [data-slot="main"]){box-sizing:border-box;padding-top:48px}}',
-			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag] > button:has(svg path[d="M5.5 1.5V14.5"]){order:-1;position:relative;top:-11px;left:4px}',
-			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div:not([style*="width"]) > div[data-window-drag] > button:has(.shide-empty-mark) svg:has(path[d="M5.5 1.5V14.5"]){display:inline}',
-			'[data-slot="sidebar"] div[data-window-drag] > button:has(.shide-empty-name){visibility:hidden}'
+			`${FRAME_SEL}:not([data-dragging]):not([data-rightbar-instant]):not([data-rightbar-fullscreen]){transition:grid-template-columns var(--ds-transition-duration-slow) var(--ds-ease-in-out)}`,
+			`${SIDEBAR_ROOT_SEL}{transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);animation:none}`,
+			`[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}{transform:translateX(calc(-1 * var(--shide-sidebar-width, 280px)));visibility:hidden;pointer-events:none;transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),visibility 0s linear var(--ds-transition-duration-slow)}`,
+			`[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}:not([style*="width"]) > *{opacity:0;animation:none}`,
+			`@media (prefers-reduced-motion:reduce){${FRAME_SEL}:not([data-dragging]):not([data-rightbar-instant]):not([data-rightbar-fullscreen]),${SIDEBAR_ROOT_SEL},[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}{transition:none}}`,
+			`@media (width < 768px){${mobileRules(FRAME_SEL)}}`,
+			mobileRules('[data-shide-mobile]'),
+			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag] > button:has(svg path[d="M5.5 1.5V14.5"]),html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag] > button:last-of-type:has(> svg){order:-1;position:relative;top:-11px;left:4px}',
+			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag] > button:not(:last-of-type):not(:has(.shide-empty-name)){margin-left:4px}',
+			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div:not([style*="width"]) > div[data-window-drag] > button:has(.shide-empty-mark) svg:has(path[d="M5.5 1.5V14.5"]),html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div:not([style*="width"]) > div[data-window-drag] > button:has(.shide-empty-mark) > svg{display:inline}',
+			'[data-slot="sidebar"] div[data-window-drag] > button:has(.shide-empty-name){visibility:hidden}',
+			'.shide-config{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 14px;border-radius:var(--dsw-radius-md);border:.5px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-1,transparent)}',
+			'.shide-config-meta{display:flex;flex-direction:column;gap:4px;min-width:0}',
+			'.shide-config-label{font-size:14px;font-weight:500;line-height:20px;color:var(--dsw-alias-label-primary)}',
+			'.shide-config-desc{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}',
+			'.shide-config-select{flex:none;height:32px;padding:0 10px;border-radius:var(--dsw-radius-sm);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer}',
+			'.shide-config-select:focus-visible{outline:var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:1px}'
 		].join('\n');
 
 		/** Stable empty catalog for the missing-service fallback. */
@@ -187,59 +181,180 @@ window.__ModuleLoader__.load({
 			getSnapshot: () => NO_ROWS
 		};
 
-		/** Mobile breakpoint shared with the overlay rules and the right dock's autoFullscreen. */
-		const MOBILE_QUERY = '(max-width: 767px)';
+		/** Mobile breakpoint matching the right dock's `viewportWidth < 768` rule without a 1px gap. */
+		const MOBILE_BREAKPOINT = 768;
+		const MOBILE_QUERY = '(width < 768px)';
 
 		/**
-		 * The application frame: the element that publishes the sidebar track
-		 * template inline, identified by the sidebar root's drag row anywhere
-		 * beneath it (the slot system wraps the root in a display:contents
-		 * div, so the drag row is the stable landmark at any wrapper depth).
-		 * The frame carries `data-sidebar-collapsed` exactly while the
-		 * sidebar is hidden; its absence means the column is open.
+		 * The application frame: prefer the structural column landmark
+		 * (`div[data-rightbar-col]`'s parent) so the lookup survives inline
+		 * style changes, with inline grid-template-columns as fallback.
 		 * @returns the frame element, or null before the shell mounts.
 		 */
 		function frameElement() {
-			return document.querySelector('div[style*="grid-template-columns"]:has(div[data-window-drag])');
+			const rightbarCol = document.querySelector('div[data-rightbar-col]');
+			if (rightbarCol !== null && rightbarCol.parentElement instanceof HTMLElement) {
+				return rightbarCol.parentElement;
+			}
+			return document.querySelector('div[style*="grid-template-columns"]:has([data-slot="sidebar"])')
+				?? document.querySelector('div[style*="grid-template-columns"]:has(div[data-window-drag])');
+		}
+
+		/**
+		 * Locate the real SidebarRoot box beneath the boxless display:contents
+		 * slot wrapper, using the same selector contract as the CSS rules.
+		 * @param frame - optional frame scope.
+		 * @returns the SidebarRoot element, or null if not mounted.
+		 */
+		function sidebarRootElement(frame) {
+			const scope = frame ?? frameElement();
+			if (scope === null || scope === undefined) return null;
+			return scope.querySelector(SIDEBAR_ROOT_SEL);
+		}
+
+		/**
+		 * Read the sidebar's wide width without forcing a synchronous reflow
+		 * when the shipped inline width or ResizeObserver cache is available.
+		 * @param root - the SidebarRoot element.
+		 * @param cachedWidth - last observed expanded width from ResizeObserver.
+		 * @returns rounded width in px, or 0 if unavailable.
+		 */
+		function readSidebarWidth(root, cachedWidth) {
+			if (root instanceof HTMLElement) {
+				const inlineWidth = parseFloat(root.style.width);
+				if (Number.isFinite(inlineWidth) && inlineWidth > 0) return Math.round(inlineWidth);
+			}
+			if (cachedWidth > 0) return Math.round(cachedWidth);
+			if (root instanceof HTMLElement) {
+				const rectWidth = root.getBoundingClientRect().width;
+				if (rectWidth > 0) return Math.round(rectWidth);
+			}
+			return 0;
+		}
+
+		/**
+		 * Decide whether a click inside the sidebar represents an intentional
+		 * navigation (session row, search result row, new-session button,
+		 * workspace new-session action, or global panel nav button including
+		 * re-clicking the active panel) versus an in-drawer interaction
+		 * (folder expand/collapse, inline More/Pin/Archive/Unarchive buttons,
+		 * rename inputs, search input, or the drag header row).
+		 * @param target - click event target.
+		 * @param sidebarRoot - the real SidebarRoot element.
+		 * @returns true when the click should dismiss the mobile drawer.
+		 */
+		function isSidebarNavigationTarget(target, sidebarRoot) {
+			if (!(target instanceof Element) || sidebarRoot === null || !sidebarRoot.contains(target)) return false;
+			if (target.closest('input, textarea, select, [contenteditable="true"], [data-window-drag]')) return false;
+			const button = target.closest('button, a[href]');
+			if (button !== null && sidebarRoot.contains(button)) {
+				if (button.hasAttribute('aria-haspopup') || button.hasAttribute('aria-expanded')) return false;
+				if (button.closest('nav') !== null) return true;
+				if (button.parentElement === sidebarRoot) return true;
+				const workspaceRow = button.closest('[data-row-key^="workspace:"]');
+				if (workspaceRow !== null) {
+					if (button.hasAttribute('aria-keyshortcuts')) return true;
+					const rowButtons = workspaceRow.querySelectorAll('button');
+					return rowButtons.length >= 2 && rowButtons[rowButtons.length - 1] === button;
+				}
+				return false;
+			}
+			const treeItem = target.closest('[role="treeitem"]');
+			if (treeItem !== null && sidebarRoot.contains(treeItem)) {
+				if (treeItem.hasAttribute('aria-expanded') || treeItem.hasAttribute('aria-description')) return false;
+				return treeItem.hasAttribute('aria-selected');
+			}
+			return false;
+		}
+
+		/**
+		 * Check whether a newly inserted body child contains the Settings modal.
+		 * @param node - direct child added to document.body.
+		 * @returns true when the Settings dialog is mounted in this subtree.
+		 */
+		function containsSettingsModal(node) {
+			if (!(node instanceof Element)) return false;
+			return node.matches('[data-shortcut-modal="settings"]') || node.querySelector('[data-shortcut-modal="settings"]') !== null;
+		}
+
+		function isRightbarFullscreen(frame) {
+			const target = frame ?? frameElement();
+			return target !== null && target !== undefined && target.hasAttribute('data-rightbar-fullscreen');
 		}
 
 		/**
 		 * The one plugin-side entry point for changing the sidebar state. Every
 		 * trigger this plugin owns — the header toggle, the frame-level
 		 * fallback, and navigation dismissal — goes through this object instead
-		 * of calling the layout service from each component. The published
-		 * frame attribute is the read side, so the controller also agrees with
-		 * triggers this plugin does not own (the shipped sidebar button, the
-		 * keyboard shortcut, and the desktop window-chrome controls): they all
-		 * write the same layout state and therefore publish the same attribute.
-		 * `collapseIfOpen` is idempotent, which lets navigation-dismissal
-		 * subscribers share it without toggling twice.
+		 * of calling the layout service from each component. A pending target
+		 * state prevents duplicate `toggleSidebar()` calls before React commits
+		 * `data-sidebar-collapsed` to `AppFrame`, replacing time-based
+		 * throttling with an idempotent transition lock that resets as soon as
+		 * the attribute mutates (with a two-frame fallback).
 		 * @param ctx - the plugin context carrying `ctx.layout`.
-		 * @returns the state reader and the two trigger actions.
+		 * @param isMobile - predicate for the mobile drawer breakpoint.
+		 * @returns the state reader, idempotent actions, and observer sync hook.
 		 */
-		function createSidebarController(ctx) {
-			/**
-			 * @returns true while the frame reports the sidebar collapsed
-			 * (also true before the shell mounts, when there is nothing to
-			 * expand).
-			 */
-			const isCollapsed = () => {
+		function createSidebarController(ctx, isMobile) {
+			let pendingCollapsed = null;
+			let clearRaf = 0;
+
+			const clearPending = () => {
+				pendingCollapsed = null;
+				if (clearRaf !== 0) {
+					cancelAnimationFrame(clearRaf);
+					clearRaf = 0;
+				}
+			};
+
+			const scheduleFallbackClear = () => {
+				if (clearRaf !== 0) cancelAnimationFrame(clearRaf);
+				if (typeof requestAnimationFrame !== 'function') {
+					pendingCollapsed = null;
+					return;
+				}
+				clearRaf = requestAnimationFrame(() => {
+					clearRaf = requestAnimationFrame(() => {
+						clearRaf = 0;
+						pendingCollapsed = null;
+					});
+				});
+			};
+
+			const isDomCollapsed = () => {
 				const frame = frameElement();
 				return frame === null || frame === undefined || frame.hasAttribute('data-sidebar-collapsed');
 			};
+
+			const isCollapsed = () => (pendingCollapsed !== null ? pendingCollapsed : isDomCollapsed());
+
 			const toggle = () => {
+				const nextCollapsed = !isCollapsed();
+				// On mobile, never open an invisible left drawer behind a fullscreen right panel.
+				if (!nextCollapsed && isMobile() && isRightbarFullscreen()) return;
+				pendingCollapsed = nextCollapsed;
+				scheduleFallbackClear();
 				ctx.layout.toggleSidebar();
 			};
+
 			/**
-			 * Collapse only when the published state says the sidebar is open.
+			 * Collapse only when the effective state (pending or committed DOM)
+			 * says the sidebar is open.
 			 * @returns whether this call requested a collapse.
 			 */
 			const collapseIfOpen = () => {
 				if (isCollapsed()) return false;
+				pendingCollapsed = true;
+				scheduleFallbackClear();
 				ctx.layout.toggleSidebar();
 				return true;
 			};
-			return { isCollapsed, toggle, collapseIfOpen };
+
+			const notifyAttributeChange = () => {
+				clearPending();
+			};
+
+			return { isCollapsed, isDomCollapsed, toggle, collapseIfOpen, notifyAttributeChange, dispose: clearPending };
 		}
 
 		/**
@@ -259,15 +374,72 @@ window.__ModuleLoader__.load({
 		 * API, and whether this instance is the frame-level fallback.
 		 * @returns the reopen toggle button.
 		 */
+		const FOCUSABLE_SEL = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+		const POPUP_OR_MODAL_SEL = '[role="dialog"][aria-modal="true"], [role="alertdialog"], [role="menu"], [data-shortcut-modal]';
+		const MODAL_SEL = '[role="dialog"][aria-modal="true"], [role="alertdialog"], [data-shortcut-modal]';
+
+		/**
+		 * Check whether an element is rendered and keyboard-focusable.
+		 * @param el - candidate element.
+		 * @returns true when visible and not hidden/inert.
+		 */
+		function isElementVisible(el) {
+			if (!(el instanceof HTMLElement) || !el.isConnected || el.inert) return false;
+			const cs = getComputedStyle(el);
+			return cs.display !== 'none' && cs.visibility !== 'hidden';
+		}
+
+		/**
+		 * Find the first visible focusable descendant inside a container.
+		 * @param container - root element to search.
+		 * @returns the first focusable HTMLElement, or null.
+		 */
+		function firstFocusableElement(container) {
+			if (!(container instanceof HTMLElement)) return null;
+			for (const candidate of container.querySelectorAll(FOCUSABLE_SEL)) {
+				if (isElementVisible(candidate)) return candidate;
+			}
+			return null;
+		}
+
+		/**
+		 * Locate the currently visible reopen `.shide-toggle` inside AppFrame.
+		 * @param frame - AppFrame element.
+		 * @returns the visible reopen toggle button, or null.
+		 */
+		function visibleReopenToggle(frame) {
+			if (!(frame instanceof HTMLElement)) return null;
+			for (const candidate of frame.querySelectorAll('.shide-toggle')) {
+				if (isElementVisible(candidate)) return candidate;
+			}
+			return null;
+		}
+
+		/**
+		 * Collect AppFrame sibling regions covered by the fullscreen mobile drawer.
+		 * @param frame - AppFrame element.
+		 * @returns list of sibling elements behind the drawer.
+		 */
+		function coveredFrameSiblings(frame) {
+			if (!(frame instanceof HTMLElement)) return [];
+			const targets = [];
+			for (const child of frame.children) {
+				if (!(child instanceof HTMLElement)) continue;
+				if (child.querySelector('[data-slot="sidebar"]') !== null) continue;
+				targets.push(child);
+			}
+			return targets;
+		}
+
 		function SidebarToggle({ controller, t, shortcutApi, fallback }) {
 			const rows = React.useSyncExternalStore(shortcutApi.subscribe, shortcutApi.getSnapshot);
 			const shortcut = rows.find((row) => row !== null && row !== undefined && row.id === 'sidebar.left.toggle');
 			const keys = Array.isArray(shortcut?.keys) ? shortcut.keys : [];
 			const title = keys.length > 0 ? `${t('open')} (${keys.join('+')})` : t('open');
-			return h('button', {
+			const button = h('button', {
 				type: 'button',
 				className: fallback === true ? 'shide-toggle shide-fallback' : 'shide-toggle',
-				title,
+				title: HostTooltip === null ? title : undefined,
 				'aria-label': t('open'),
 				'aria-keyshortcuts': typeof shortcut?.aria === 'string' ? shortcut.aria : undefined,
 				onClick: () => {
@@ -287,6 +459,99 @@ window.__ModuleLoader__.load({
 				d: 'M5.5 1.5V14.5',
 				stroke: 'currentColor'
 			})));
+			if (HostTooltip === null) return button;
+			return h(HostTooltip, {
+				label: t('open'),
+				shortcutKeys: keys,
+				delayMs: 500,
+				side: 'bottom'
+			}, button);
+		}
+
+		/** Storage key for the configurable brand visibility preference. */
+		const HIDE_BRAND_STORAGE_KEY = 'mobile-sidebar.hideBrand';
+		const HIDE_BRAND_MODES = ['auto', 'always', 'never'];
+
+		/**
+		 * Check whether the host is running inside a desktop shell whose own
+		 * window chrome owns the sidebar toggle and brand row (macOS darwin or
+		 * Windows custom titlebar).
+		 * @returns true on desktop darwin / windows-titlebar shells.
+		 */
+		function isDesktopShell() {
+			const root = typeof document !== 'undefined' ? document.documentElement : null;
+			if (root === null || root === undefined) return false;
+			return root.dataset?.platform === 'darwin' || (typeof root.hasAttribute === 'function' && root.hasAttribute('data-windows-titlebar'));
+		}
+
+		/**
+		 * Resolve whether the sidebar brand slots should be shadowed for a
+		 * given preference mode.
+		 * @param mode - `'auto' | 'always' | 'never'`.
+		 * @returns true when empty brand placeholders should be registered.
+		 */
+		function shouldHideBrand(mode) {
+			if (mode === 'never') return false;
+			if (mode === 'always') return true;
+			return !isDesktopShell();
+		}
+
+		/**
+		 * Lightweight external store for the `hideBrand` preference, backed by
+		 * `localStorage` when available so Plugin Manager changes apply live.
+		 * @returns store with `getSnapshot`, `subscribe`, and `setMode`.
+		 */
+		function createHideBrandStore() {
+			const readStored = () => {
+				try {
+					const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(HIDE_BRAND_STORAGE_KEY) : null;
+					return HIDE_BRAND_MODES.includes(raw) ? raw : 'auto';
+				} catch {
+					return 'auto';
+				}
+			};
+			let mode = readStored();
+			const listeners = new Set();
+			return {
+				getSnapshot: () => mode,
+				subscribe: (listener) => {
+					listeners.add(listener);
+					return () => {
+						listeners.delete(listener);
+					};
+				},
+				setMode: (next) => {
+					if (!HIDE_BRAND_MODES.includes(next) || next === mode) return;
+					mode = next;
+					try {
+						if (typeof localStorage !== 'undefined') localStorage.setItem(HIDE_BRAND_STORAGE_KEY, next);
+					} catch {
+						// Ignore storage restrictions in private / sandboxed contexts.
+					}
+					for (const listener of listeners) listener();
+				}
+			};
+		}
+
+		/**
+		 * Bundle configuration view rendered on the Plugin Manager detail page
+		 * via `plugins.bundle.config` (`key: 'mobile-sidebar'`).
+		 * @param props - slot props (`t`) plus the `hideBrandStore`.
+		 * @returns the configuration control.
+		 */
+		function BundleConfigPanel({ t, hideBrandStore }) {
+			const mode = React.useSyncExternalStore(hideBrandStore.subscribe, hideBrandStore.getSnapshot);
+			return h('div', { className: 'shide-config' }, h('div', { className: 'shide-config-meta' }, h('label', {
+				className: 'shide-config-label',
+				htmlFor: 'shide-hide-brand-select'
+			}, t('config.hideBrand.label')), h('span', { className: 'shide-config-desc' }, t('config.hideBrand.desc'))), h('select', {
+				id: 'shide-hide-brand-select',
+				className: 'shide-config-select',
+				value: mode,
+				onChange: (event) => {
+					hideBrandStore.setMode(event.target.value);
+				}
+			}, HIDE_BRAND_MODES.map((value) => h('option', { key: value, value }, t(`config.hideBrand.${value}`)))));
 		}
 
 		/**
@@ -315,8 +580,64 @@ window.__ModuleLoader__.load({
 			return h('span', { 'aria-hidden': true, className: 'shide-empty-name' });
 		}
 
+		/**
+		 * Optional shortcut catalog bridge. Keeps the plugin loadable even when
+		 * `ctx.shortcuts` is unavailable (falling back to `FALLBACK_CATALOG`),
+		 * and binds reactively whenever the shortcuts service mounts or reloads.
+		 * @param ctx - plugin context.
+		 * @returns `useSyncExternalStore`-compatible shortcut catalog adapter.
+		 */
+		function createShortcutApi(ctx) {
+			let activeCatalog = FALLBACK_CATALOG;
+			const listeners = new Set();
+			let unsubCatalog = null;
+			const notify = () => {
+				for (const listener of listeners) listener();
+			};
+			const bindCatalog = (catalog) => {
+				if (typeof unsubCatalog === 'function') {
+					unsubCatalog();
+					unsubCatalog = null;
+				}
+				activeCatalog = catalog !== null && catalog !== undefined && typeof catalog.getSnapshot === 'function' && typeof catalog.subscribe === 'function' ? catalog : FALLBACK_CATALOG;
+				if (listeners.size > 0 && activeCatalog !== FALLBACK_CATALOG) {
+					unsubCatalog = activeCatalog.subscribe(notify);
+				}
+				notify();
+			};
+			if (typeof ctx.inject === 'function') {
+				ctx.inject(['shortcuts'], (scope) => {
+					scope.effect(() => {
+						bindCatalog(scope.shortcuts?.catalog);
+						return () => {
+							bindCatalog(null);
+						};
+					}, 'mobile-sidebar: optional shortcuts');
+				});
+			} else {
+				const initial = typeof ctx.get === 'function' ? ctx.get('shortcuts') : ctx.shortcuts;
+				bindCatalog(initial?.catalog);
+			}
+			return {
+				subscribe: (listener) => {
+					listeners.add(listener);
+					if (listeners.size === 1 && activeCatalog !== FALLBACK_CATALOG && unsubCatalog === null) {
+						unsubCatalog = activeCatalog.subscribe(notify);
+					}
+					return () => {
+						listeners.delete(listener);
+						if (listeners.size === 0 && typeof unsubCatalog === 'function') {
+							unsubCatalog();
+							unsubCatalog = null;
+						}
+					};
+				},
+				getSnapshot: () => activeCatalog.getSnapshot()
+			};
+		}
+
 		return {
-			inject: ['slots', 'layout', 'locale', 'shortcuts'],
+			inject: ['slots', 'layout', 'locale'],
 			apply(ctx) {
 				ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'mobile-sidebar: dictionary');
 				ctx.effect(() => {
@@ -329,28 +650,25 @@ window.__ModuleLoader__.load({
 						tag.remove();
 					};
 				}, 'mobile-sidebar: frame styles');
-				const raw = ctx.shortcuts?.catalog;
-				const shortcutApi = raw !== null && raw !== undefined && typeof raw.getSnapshot === 'function' && typeof raw.subscribe === 'function' ? {
-					subscribe: (listener) => raw.subscribe(listener),
-					getSnapshot: () => raw.getSnapshot()
-				} : FALLBACK_CATALOG;
-				const controller = createSidebarController(ctx);
+				const shortcutApi = createShortcutApi(ctx);
 				const mobile = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(MOBILE_QUERY) : null;
-				let dismissedAt = 0;
+				const isMobile = () => {
+					const frame = frameElement();
+					if (frame !== null && frame.hasAttribute('data-shide-frame')) {
+						return frame.hasAttribute('data-shide-mobile');
+					}
+					return mobile !== null && mobile.matches;
+				};
+				const controller = createSidebarController(ctx, isMobile);
+				ctx.effect(() => () => controller.dispose(), 'mobile-sidebar: controller cleanup');
+				const hideBrandStore = createHideBrandStore();
 				/**
-				 * The single dismissal handler for every navigation record. It
-				 * is registered against both the Workspace selection store and
-				 * the layout panel selection, so a navigation reported on
-				 * either — or on both, in one interaction — collapses the
-				 * drawer at most once per settle window.
+				 * Dismiss the mobile drawer idempotently when open. Pending
+				 * state inside `controller` collapses concurrent triggers
+				 * (e.g. capture click + panelInfo change) into one toggle.
 				 */
 				const dismissDrawer = () => {
-					if (mobile === null || !mobile.matches) return;
-					const now = Date.now();
-					if (now - dismissedAt < 400) return;
-					const frame = frameElement();
-					if (frame === null || frame === undefined || frame.hasAttribute('data-sidebar-collapsed')) return;
-					dismissedAt = now;
+					if (!isMobile()) return;
 					controller.collapseIfOpen();
 				};
 				ctx.effect(() => ctx.slots.inject('conversation.header.leading', () => ctx.slots.register({
@@ -363,32 +681,268 @@ window.__ModuleLoader__.load({
 					order: -100,
 					locale: NS
 				}, (props) => h(SidebarToggle, { ...props, controller, shortcutApi, fallback: true }))), 'mobile-sidebar: fallback toggle');
-				ctx.effect(() => ctx.slots.inject('sidebar.brand.mark', () => ctx.slots.register({
-					name: 'sidebar.brand.mark',
-					priority: -1
-				}, EmptyBrandMark)), 'mobile-sidebar: empty brand mark');
-				ctx.effect(() => ctx.slots.inject('sidebar.brand.name', () => ctx.slots.register({
-					name: 'sidebar.brand.name',
-					priority: -1
-				}, EmptyBrandName)), 'mobile-sidebar: empty brand name');
+				ctx.effect(() => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+					name: 'plugins.bundle.config',
+					key: 'mobile-sidebar',
+					locale: NS
+				}, (props) => h(BundleConfigPanel, { ...props, hideBrandStore }))), 'mobile-sidebar: plugin manager config');
 				ctx.effect(() => {
-					const observer = new MutationObserver((records) => {
+					let disposeMark = null;
+					let disposeName = null;
+					const syncBrandSlots = () => {
+						const hide = shouldHideBrand(hideBrandStore.getSnapshot());
+						if (hide) {
+							if (disposeMark === null) {
+								disposeMark = ctx.slots.inject('sidebar.brand.mark', () => ctx.slots.register({
+									name: 'sidebar.brand.mark',
+									priority: -1
+								}, EmptyBrandMark));
+							}
+							if (disposeName === null) {
+								disposeName = ctx.slots.inject('sidebar.brand.name', () => ctx.slots.register({
+									name: 'sidebar.brand.name',
+									priority: -1
+								}, EmptyBrandName));
+							}
+						} else {
+							if (typeof disposeMark === 'function') disposeMark();
+							if (typeof disposeName === 'function') disposeName();
+							disposeMark = null;
+							disposeName = null;
+						}
+					};
+					syncBrandSlots();
+					const off = hideBrandStore.subscribe(syncBrandSlots);
+					return () => {
+						off();
+						if (typeof disposeMark === 'function') disposeMark();
+						if (typeof disposeName === 'function') disposeName();
+						disposeMark = null;
+						disposeName = null;
+					};
+				}, 'mobile-sidebar: brand slot visibility');
+				ctx.effect(() => {
+					let attachedFrame = null;
+					let attachedClickTarget = null;
+					let cachedSidebarWidth = 0;
+					let bootstrapObserver = null;
+					let parentObserver = null;
+					let inertSidebar = null;
+					const inertCovered = new Set();
+					const clearSidebarInert = () => {
+						if (inertSidebar !== null) {
+							inertSidebar.inert = false;
+							inertSidebar.removeAttribute('aria-hidden');
+							inertSidebar = null;
+						}
+					};
+					const clearCoveredInert = () => {
+						for (const el of inertCovered) {
+							el.inert = false;
+							el.removeAttribute('aria-hidden');
+						}
+						inertCovered.clear();
+					};
+					const syncAccessibility = (frame, manageFocus) => {
+						const collapsed = frame.hasAttribute('data-sidebar-collapsed');
+						const rightbarCollapsed = frame.hasAttribute('data-rightbar-collapsed');
+						const fullyHidden = collapsed && rightbarCollapsed;
+						const mobileDrawerOpen = isMobile() && !collapsed && rightbarCollapsed && !frame.hasAttribute('data-rightbar-fullscreen');
+						const root = sidebarRootElement(frame);
+						if (fullyHidden) {
+							clearCoveredInert();
+							if (manageFocus && document.querySelector(MODAL_SEL) === null) {
+								const active = document.activeElement;
+								const focusInSidebar = root instanceof HTMLElement && active instanceof Node && root.contains(active);
+								if (focusInSidebar || active === null || active === document.body || isMobile()) {
+									visibleReopenToggle(frame)?.focus({ preventScroll: true });
+								}
+							}
+							if (inertSidebar !== null && inertSidebar !== root) clearSidebarInert();
+							if (root instanceof HTMLElement) {
+								root.inert = true;
+								root.setAttribute('aria-hidden', 'true');
+								inertSidebar = root;
+							}
+						} else if (mobileDrawerOpen) {
+							clearSidebarInert();
+							if (manageFocus && root instanceof HTMLElement) {
+								const target = firstFocusableElement(root) ?? root;
+								if (target === root && !root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1');
+								target.focus({ preventScroll: true });
+							}
+							const covered = coveredFrameSiblings(frame);
+							for (const el of [...inertCovered]) {
+								if (!covered.includes(el)) {
+									el.inert = false;
+									el.removeAttribute('aria-hidden');
+									inertCovered.delete(el);
+								}
+							}
+							for (const el of covered) {
+								el.inert = true;
+								el.setAttribute('aria-hidden', 'true');
+								inertCovered.add(el);
+							}
+						} else {
+							clearSidebarInert();
+							clearCoveredInert();
+						}
+					};
+					const onSidebarCaptureClick = (event) => {
+						if (!isMobile() || controller.isCollapsed()) return;
+						if (event.button !== 0 || event.detail > 1) return;
+						if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+						const root = sidebarRootElement(attachedFrame);
+						if (!isSidebarNavigationTarget(event.target, root)) return;
+						queueMicrotask(() => {
+							if (!event.defaultPrevented) dismissDrawer();
+						});
+					};
+					const frameObserver = new MutationObserver((records) => {
 						for (const record of records) {
 							const frame = record.target;
-							if (!(frame instanceof Element) || !frame.hasAttribute('data-sidebar-collapsed')) continue;
-							const dragRow = frame.querySelector(':scope > div:first-child div[data-window-drag]');
-							const root = dragRow === null || dragRow === undefined ? null : dragRow.parentElement;
-							const width = root === null || root === undefined ? 0 : root.getBoundingClientRect().width;
-							if (width > 0) frame.style.setProperty('--shide-sidebar-width', `${Math.round(width)}px`);
+							if (!(frame instanceof HTMLElement)) continue;
+							if (record.attributeName === 'data-sidebar-collapsed') {
+								controller.notifyAttributeChange();
+								if (frame.hasAttribute('data-sidebar-collapsed')) {
+									const root = sidebarRootElement(frame);
+									const width = readSidebarWidth(root, cachedSidebarWidth);
+									if (width > 0) {
+										cachedSidebarWidth = width;
+										frame.style.setProperty('--shide-sidebar-width', `${width}px`);
+									}
+									syncAccessibility(frame, true);
+								} else if (isMobile() && frame.hasAttribute('data-rightbar-fullscreen')) {
+									// Guard against external triggers (e.g. sidebar.left.toggle shortcut)
+									// opening an invisible drawer beneath a fullscreen right panel.
+									controller.collapseIfOpen();
+								} else {
+									syncAccessibility(frame, true);
+								}
+							} else if (record.attributeName === 'data-rightbar-fullscreen') {
+								if (isMobile() && frame.hasAttribute('data-rightbar-fullscreen') && !frame.hasAttribute('data-sidebar-collapsed')) {
+									controller.collapseIfOpen();
+								} else {
+									syncAccessibility(frame, false);
+								}
+							} else if (record.attributeName === 'data-rightbar-collapsed') {
+								syncAccessibility(frame, false);
+							}
 						}
 					});
-					const mount = document.body === null || document.body === undefined ? document.documentElement : document.body;
-					observer.observe(mount, { subtree: true, attributeFilter: ['data-sidebar-collapsed'] });
-					return () => {
-						observer.disconnect();
-						frameElement()?.style.removeProperty('--shide-sidebar-width');
+					const syncFrameMetrics = (frame, observedWidth) => {
+						const width = observedWidth > 0 ? observedWidth : frame.getBoundingClientRect().width;
+						if (width > 0) {
+							if (width < MOBILE_BREAKPOINT) frame.setAttribute('data-shide-mobile', '');
+							else frame.removeAttribute('data-shide-mobile');
+						} else if (mobile !== null) {
+							if (mobile.matches) frame.setAttribute('data-shide-mobile', '');
+							else frame.removeAttribute('data-shide-mobile');
+						}
+						if (!frame.hasAttribute('data-sidebar-collapsed')) {
+							const root = sidebarRootElement(frame);
+							if (root instanceof HTMLElement) {
+								const inlineWidth = parseFloat(root.style.width);
+								if (Number.isFinite(inlineWidth) && inlineWidth > 0) {
+									cachedSidebarWidth = Math.round(inlineWidth);
+								}
+							}
+						}
+						syncAccessibility(frame, false);
 					};
-				}, 'mobile-sidebar: sidebar width capture');
+					const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
+						for (const entry of entries) {
+							if (entry.target === attachedFrame) {
+								const width = entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width;
+								syncFrameMetrics(attachedFrame, width);
+							}
+						}
+					}) : null;
+					const detachFrame = () => {
+						frameObserver.disconnect();
+						resizeObserver?.disconnect();
+						clearSidebarInert();
+						clearCoveredInert();
+						if (attachedClickTarget !== null) {
+							attachedClickTarget.removeEventListener('click', onSidebarCaptureClick, true);
+							attachedClickTarget = null;
+						}
+						if (parentObserver !== null) {
+							parentObserver.disconnect();
+							parentObserver = null;
+						}
+						if (attachedFrame !== null) {
+							attachedFrame.removeAttribute('data-shide-frame');
+							attachedFrame.removeAttribute('data-shide-mobile');
+							attachedFrame.style.removeProperty('--shide-sidebar-width');
+							attachedFrame = null;
+						}
+					};
+					const attachFrame = (frame) => {
+						if (attachedFrame === frame) return;
+						detachFrame();
+						attachedFrame = frame;
+						frame.setAttribute('data-shide-frame', '');
+						syncFrameMetrics(frame, 0);
+						frameObserver.observe(frame, { attributes: true, attributeFilter: ['data-sidebar-collapsed', 'data-rightbar-collapsed', 'data-rightbar-fullscreen'] });
+						resizeObserver?.observe(frame);
+						attachedClickTarget = frame.querySelector('[data-slot="sidebar"]') ?? frame.firstElementChild;
+						if (attachedClickTarget !== null) {
+							attachedClickTarget.addEventListener('click', onSidebarCaptureClick, true);
+						}
+						if (bootstrapObserver !== null) {
+							bootstrapObserver.disconnect();
+							bootstrapObserver = null;
+						}
+						if (frame.parentElement !== null) {
+							parentObserver = new MutationObserver(() => {
+								if (attachedFrame !== null && !attachedFrame.isConnected) {
+									detachFrame();
+									armBootstrap();
+								}
+							});
+							parentObserver.observe(frame.parentElement, { childList: true });
+						}
+					};
+					const armBootstrap = () => {
+						const found = frameElement();
+						if (found !== null) {
+							attachFrame(found);
+							return;
+						}
+						if (bootstrapObserver !== null) return;
+						const mount = document.body === null || document.body === undefined ? document.documentElement : document.body;
+						bootstrapObserver = new MutationObserver(() => {
+							const candidate = frameElement();
+							if (candidate !== null) attachFrame(candidate);
+						});
+						bootstrapObserver.observe(mount, { childList: true, subtree: true });
+					};
+					armBootstrap();
+					return () => {
+						if (bootstrapObserver !== null) {
+							bootstrapObserver.disconnect();
+							bootstrapObserver = null;
+						}
+						detachFrame();
+					};
+				}, 'mobile-sidebar: frame geometry, accessibility, width capture, and drawer click dismissal');
+				ctx.effect(() => {
+					const onKeyDown = (event) => {
+						if (event.key !== 'Escape' || event.defaultPrevented) return;
+						if (!isMobile() || controller.isCollapsed()) return;
+						if (document.querySelector(POPUP_OR_MODAL_SEL) !== null) return;
+						const active = document.activeElement;
+						if (active instanceof HTMLElement && active.matches('input, textarea, select, [contenteditable="true"]')) return;
+						event.preventDefault();
+						controller.collapseIfOpen();
+					};
+					document.addEventListener('keydown', onKeyDown);
+					return () => {
+						document.removeEventListener('keydown', onKeyDown);
+					};
+				}, 'mobile-sidebar: escape key drawer dismissal');
 				ctx.effect(() => {
 					const panelInfo = ctx.layout?.panelInfo;
 					if (panelInfo === null || panelInfo === undefined || typeof panelInfo.subscribe !== 'function' || typeof panelInfo.getSnapshot !== 'function') return;
@@ -397,22 +951,29 @@ window.__ModuleLoader__.load({
 						const next = panelInfo.getSnapshot().activePanelId;
 						if (next === activePanelId) return;
 						activePanelId = next;
-						dismissDrawer();
+						if (next !== null) dismissDrawer();
 					});
 					return () => {
 						off();
 					};
 				}, 'mobile-sidebar: dismiss drawer on panel navigation');
-				ctx.inject(['uiWorkspace'], (scope) => {
-					const selection = scope.uiWorkspace?.selection;
-					if (selection === null || selection === undefined || typeof selection.subscribe !== 'function') return;
-					scope.effect(() => {
-						const off = selection.subscribe(dismissDrawer);
-						return () => {
-							off();
-						};
-					}, 'mobile-sidebar: dismiss drawer on workspace navigation');
-				});
+				ctx.effect(() => {
+					if (document.body === null || document.body === undefined) return;
+					const modalObserver = new MutationObserver((records) => {
+						for (const record of records) {
+							for (const node of record.addedNodes) {
+								if (containsSettingsModal(node)) {
+									dismissDrawer();
+									return;
+								}
+							}
+						}
+					});
+					modalObserver.observe(document.body, { childList: true });
+					return () => {
+						modalObserver.disconnect();
+					};
+				}, 'mobile-sidebar: dismiss drawer on settings modal');
 			}
 		};
 	}

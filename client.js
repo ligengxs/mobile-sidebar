@@ -69,7 +69,10 @@ window.__ModuleLoader__.load({
 		 * titles, back buttons, or scrolled content. The visibility rule
 		 * outranks the base rule, so the platform guards need !important; the
 		 * desktop shells keep their own window-chrome toggle (and the
-		 * windows-titlebar one is fixed-position, always reachable).
+		 * windows-titlebar toggles live inside `SidebarRoot` with
+		 * `position: fixed`, so `html[data-windows-titlebar]` is excluded from
+		 * the `SidebarRoot` `transform`/`visibility`/`opacity`/`inert` hiding
+		 * rules and only activates the mobile overlay drawer while expanded).
 		 *
 		 * Both reopen controls render visibly only in the collapsed state, so
 		 * their accessible name and tooltip carry the static "open" phrasing.
@@ -98,15 +101,35 @@ window.__ModuleLoader__.load({
 		 * `never`, exposed in Plugin Manager via `plugins.bundle.config`). Under
 		 * `auto`, desktop shells (`darwin` / `windows-titlebar`) are exempted so
 		 * their brand artwork, version badge, and click-to-new-session stay
-		 * intact; on Web, shadowing both brand slots leaves the identity button
-		 * `visibility:hidden` while shifting the wide toggle to (top: 11px,
-		 * left: 20px). When the brand is kept on Web (`never`), extra margin
-		 * keeps the toggle and brand cleanly separated without overlap.
+		 * intact; if a desktop user explicitly selects `always`, the empty
+		 * `darwin` logo row is hidden (`display:none`) while `windows-titlebar`
+		 * collapses its logo row to `height:0; overflow:visible` so the
+		 * fixed-position titlebar toggle stays mounted. On Web with the brand
+		 * hidden, the drag row collapses to zero flow height (`min-height: 0`,
+		 * `overflow: visible`, empty identity button `display:none`), placing
+		 * the wide toggle at (top: 11px, left: 20px) on the same row as the
+		 * adjacent New Session button (`margin-left: 44px`, shared vertical
+		 * center at y = 25px, 8px visual gap, and zero overlap with the mobile
+		 * 44×44 touch target). Because sharing the row narrows New Session by
+		 * 42px, a `@container (width < 256px)` query on the button's built-in
+		 * `inline-size` container hides the hover shortcut badge and clears the
+		 * fade mask at narrow widths (including the 264–280px defaults) so
+		 * labels stay centered without clipping or jump, restoring the shortcut
+		 * once widened. When the brand is kept on Web (`never`), the drag row
+		 * tightens to flow height (`padding: 5px 0 0 8px`, `margin-bottom:
+		 * 12px`) so the toggle stays at (top: 11px, left: 20px) vertically
+		 * centered with the brand and cleanly spaced above New Session (initial
+		 * mobile drawer focus targets the toggle directly to avoid landing on
+		 * the visually second brand button; Tab order remains DOM order as a
+		 * CSS-only non-DOM-mutating tradeoff).
 		 *
 		 * Below 768px (`@media (width < 768px)` plus `ResizeObserver`-driven
 		 * `[data-shide-mobile]` on `AppFrame`, matching the right dock's exact
 		 * `< 768` rule with no 1px gap), the sidebar becomes a container-relative
-		 * (`width: 100%`, `translateX(-100%)`) overlay drawer at `z-index: 25`
+		 * (`top: var(--dsh-frame-chrome-top, 0px)`, `bottom: 0`, `height: auto`,
+		 * `width: 100%`, opaque `var(--dsw-specific-sidebar-fill)` so macOS
+		 * drawers do not bleed through, `translateX(-100%)` on non-Windows
+		 * titlebar shells) overlay drawer at `z-index: 25`
 		 * with the sidebar `DragHandle` hidden, 44×44 touch targets via
 		 * `::after`, `Escape` dismissal, `inert`/`aria-hidden` and focus
 		 * management, and mutual exclusion against `[data-rightbar-fullscreen]`.
@@ -146,6 +169,10 @@ window.__ModuleLoader__.load({
 		 */
 		const FRAME_SEL = ':is([data-shide-frame],div:has(> [data-rightbar-col]),div[style*="grid-template-columns"]:has([data-slot="sidebar"]))';
 		const SIDEBAR_ROOT_SEL = '[data-slot="sidebar"] > div:has(> div[data-window-drag])';
+		const SIDEBAR_TOGGLE_BTN_SEL = 'button:has(svg path[d="M5.5 1.5V14.5"]),button:last-of-type:has(> svg)';
+		const WEB_WIDE_DRAG_SEL = 'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag]';
+		const WEB_WIDE_EMPTY_DRAG_SEL = `${WEB_WIDE_DRAG_SEL}:has(.shide-empty-name)`;
+		const WEB_WIDE_COMPACT_NEW_SESSION_SEL = `${WEB_WIDE_EMPTY_DRAG_SEL} + button`;
 		const SETTINGS_MODAL_SEL = '[role="dialog"][data-shortcut-modal="settings"]';
 		const SETTINGS_PLAIN_TABLIST_SEL = `${SETTINGS_MODAL_SEL} [role="tablist"]:not(:has(> span[aria-hidden="true"]))`;
 		const SETTINGS_PLUGIN_GROUP_ROW_SEL = `${SETTINGS_MODAL_SEL} [data-slot="settings.plugins.tab"] div:has(> button[aria-expanded][aria-controls] + div)`;
@@ -166,8 +193,8 @@ window.__ModuleLoader__.load({
 		const mobileRules = (frame) => [
 			`${frame}[data-rightbar-collapsed]{grid-template-columns:0px minmax(0px,1fr) minmax(0px,0px)!important}`,
 			`${frame}[data-rightbar-collapsed] > div:first-child{overflow:visible}`,
-			`${frame}[data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}{position:absolute;top:0;bottom:0;left:0;width:100%!important;z-index:25}`,
-			`${frame}[data-rightbar-collapsed][data-sidebar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}{transform:translateX(-100%);pointer-events:none}`,
+			`html:not([data-windows-titlebar]) ${frame}[data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL},html[data-windows-titlebar] ${frame}[data-rightbar-collapsed]:not([data-sidebar-collapsed]) > div:first-child ${SIDEBAR_ROOT_SEL}{position:absolute;top:var(--dsh-frame-chrome-top,0px);bottom:0;left:0;width:100%!important;height:auto;z-index:25;background:var(--dsw-specific-sidebar-fill)}`,
+			`html:not([data-windows-titlebar]) ${frame}[data-rightbar-collapsed][data-sidebar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}{transform:translateX(-100%);pointer-events:none}`,
 			`${frame}[data-rightbar-collapsed] > [data-side="sidebar"]{display:none!important;pointer-events:none!important}`,
 			`${frame} .shide-toggle::after,${frame} ${SIDEBAR_ROOT_SEL} > div[data-window-drag] > button:has(> svg)::after{content:"";position:absolute;inset:-8px}`,
 			`html:not([data-platform="darwin"]):not([data-windows-titlebar]) ${frame}[data-rightbar-collapsed]:not([data-rightbar-fullscreen]):not(:has([data-conversation-header-leading] .shide-toggle)) > div:has(> [data-slot="main"]){box-sizing:border-box;padding-top:48px}`
@@ -230,15 +257,23 @@ window.__ModuleLoader__.load({
 			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-sidebar-collapsed][data-rightbar-collapsed] [data-conversation-header-leading]:has(+ div:empty) .shide-toggle{margin-top:11px}',
 			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-sidebar-collapsed][data-rightbar-collapsed]:not([data-rightbar-fullscreen]):not(:has([data-conversation-header-leading] .shide-toggle)) > div:has(> [data-slot="main"]){box-sizing:border-box;padding-top:48px}',
 			`${FRAME_SEL}:not([data-dragging]):not([data-rightbar-instant]):not([data-rightbar-fullscreen]){transition:grid-template-columns var(--ds-transition-duration-slow) var(--ds-ease-in-out)}`,
-			`${SIDEBAR_ROOT_SEL}{transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);animation:none}`,
-			`[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}{transform:translateX(calc(-1 * var(--shide-sidebar-width, 280px)));visibility:hidden;pointer-events:none;transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),visibility 0s linear var(--ds-transition-duration-slow)}`,
-			`[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}:not([style*="width"]) > *{opacity:0;animation:none}`,
-			`@media (prefers-reduced-motion:reduce){${FRAME_SEL}:not([data-dragging]):not([data-rightbar-instant]):not([data-rightbar-fullscreen]),${SIDEBAR_ROOT_SEL},[data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}{transition:none}}`,
+			`html:not([data-windows-titlebar]) ${SIDEBAR_ROOT_SEL}{transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);animation:none}`,
+			`html:not([data-windows-titlebar]) [data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}{transform:translateX(calc(-1 * var(--shide-sidebar-width, 280px)));visibility:hidden;pointer-events:none;transition:transform var(--ds-transition-duration-slow) var(--ds-ease-in-out),visibility 0s linear var(--ds-transition-duration-slow)}`,
+			`html:not([data-windows-titlebar]) [data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}:not([style*="width"]) > *{opacity:0;animation:none}`,
+			`@media (prefers-reduced-motion:reduce){${FRAME_SEL}:not([data-dragging]):not([data-rightbar-instant]):not([data-rightbar-fullscreen]),html:not([data-windows-titlebar]) ${SIDEBAR_ROOT_SEL},html:not([data-windows-titlebar]) [data-sidebar-collapsed][data-rightbar-collapsed] > div:first-child ${SIDEBAR_ROOT_SEL}{transition:none}}`,
 			`@media (width < 768px){${mobileRules(FRAME_SEL)}${mobileSettingsRules}}`,
 			`@media (width < 520px){${narrowPhoneSettingsRules}}`,
 			mobileRules('[data-shide-mobile]'),
-			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag] > button:has(svg path[d="M5.5 1.5V14.5"]),html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag] > button:last-of-type:has(> svg){order:-1;position:relative;top:-11px;left:4px}',
-			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag] > button:not(:last-of-type):not(:has(.shide-empty-name)){margin-left:4px}',
+			`${WEB_WIDE_DRAG_SEL}{height:auto;margin-bottom:12px;padding:5px 0 0 8px;justify-content:flex-start;overflow:visible}`,
+			`${WEB_WIDE_DRAG_SEL} > button:has(svg path[d="M5.5 1.5V14.5"]),${WEB_WIDE_DRAG_SEL} > button:last-of-type:has(> svg){order:-1;position:relative}`,
+			`${WEB_WIDE_EMPTY_DRAG_SEL}{height:0;min-height:0;margin:0;padding:0;align-items:flex-start;overflow:visible}`,
+			`${WEB_WIDE_DRAG_SEL} > button:has(.shide-empty-name){display:none}`,
+			`${WEB_WIDE_EMPTY_DRAG_SEL} > button:has(svg path[d="M5.5 1.5V14.5"]),${WEB_WIDE_EMPTY_DRAG_SEL} > button:last-of-type:has(> svg){top:5px;left:8px;z-index:1}`,
+			`${WEB_WIDE_COMPACT_NEW_SESSION_SEL}{margin-left:44px}`,
+			`@container (width < 256px){${WEB_WIDE_COMPACT_NEW_SESSION_SEL} > span:first-child{overflow:visible;-webkit-mask-image:none;mask-image:none}${WEB_WIDE_COMPACT_NEW_SESSION_SEL} > span + span{display:none}}`,
+			'html[data-platform="darwin"] [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag]:has(.shide-empty-name){display:none}',
+			'html[data-windows-titlebar] [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag]:has(.shide-empty-name){height:0;min-height:0;margin:0;padding:0;overflow:visible}',
+			'html[data-windows-titlebar] [data-slot="sidebar"] > div[style*="width"] > div[data-window-drag] > button:has(.shide-empty-name){display:none}',
 			'html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div:not([style*="width"]) > div[data-window-drag] > button:has(.shide-empty-mark) svg:has(path[d="M5.5 1.5V14.5"]),html:not([data-platform="darwin"]):not([data-windows-titlebar]) [data-slot="sidebar"] > div:not([style*="width"]) > div[data-window-drag] > button:has(.shide-empty-mark) > svg{display:inline}',
 			'[data-slot="sidebar"] div[data-window-drag] > button:has(.shide-empty-name){visibility:hidden}',
 			'.shide-config{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 14px;border-radius:var(--dsw-radius-md);border:.5px solid var(--dsw-alias-border-l3);background:var(--dsw-alias-bg-layer-1,transparent)}',
@@ -312,19 +347,43 @@ window.__ModuleLoader__.load({
 		}
 
 		/**
+		 * Check whether a button inside `div[data-window-drag]` is the sidebar
+		 * collapse/expand toggle rather than the clickable brand button.
+		 * @param button - button element inside the sidebar drag row.
+		 * @returns true when the button is the sidebar toggle control.
+		 */
+		function isSidebarDragToggle(button) {
+			if (!(button instanceof Element)) return false;
+			try {
+				return button.matches(SIDEBAR_TOGGLE_BTN_SEL);
+			} catch {
+				return false;
+			}
+		}
+
+		/**
 		 * Decide whether a click inside the sidebar represents an intentional
 		 * navigation (session row, search result row, new-session button,
-		 * workspace new-session action, or global panel nav button including
-		 * re-clicking the active panel) versus an in-drawer interaction
-		 * (folder expand/collapse, inline More/Pin/Archive/Unarchive buttons,
-		 * rename inputs, search input, or the drag header row).
+		 * visible brand new-session button, workspace new-session action, or
+		 * global panel nav button including re-clicking the active panel)
+		 * versus an in-drawer interaction (folder expand/collapse, inline
+		 * More/Pin/Archive/Unarchive buttons, rename inputs, search input, the
+		 * sidebar toggle, or bare drag-row space).
 		 * @param target - click event target.
 		 * @param sidebarRoot - the real SidebarRoot element.
 		 * @returns true when the click should dismiss the mobile drawer.
 		 */
 		function isSidebarNavigationTarget(target, sidebarRoot) {
 			if (!(target instanceof Element) || sidebarRoot === null || !sidebarRoot.contains(target)) return false;
-			if (target.closest('input, textarea, select, [contenteditable="true"], [data-window-drag]')) return false;
+			if (target.closest('input, textarea, select, [contenteditable="true"]')) return false;
+			const dragRow = target.closest('[data-window-drag]');
+			if (dragRow !== null && sidebarRoot.contains(dragRow)) {
+				const dragButton = target.closest('button');
+				if (dragButton === null || !dragRow.contains(dragButton)) return false;
+				if (dragButton.hasAttribute('aria-haspopup') || dragButton.hasAttribute('aria-expanded')) return false;
+				if (isSidebarDragToggle(dragButton) || dragButton.querySelector('.shide-empty-name') !== null) return false;
+				return true;
+			}
 			const button = target.closest('button, a[href]');
 			if (button !== null && sidebarRoot.contains(button)) {
 				if (button.hasAttribute('aria-haspopup') || button.hasAttribute('aria-expanded')) return false;
@@ -546,6 +605,29 @@ window.__ModuleLoader__.load({
 		}
 
 		/**
+		 * Locate the visible sidebar collapse toggle inside `SidebarRoot` so
+		 * opening the mobile drawer focuses the visually first control even
+		 * when `hideBrand` is `never` (where `order: -1` places it before the
+		 * DOM-first brand button).
+		 * @param root - SidebarRoot element.
+		 * @returns the visible toggle button, or null if unavailable.
+		 */
+		function visibleSidebarDragToggle(root) {
+			if (!(root instanceof HTMLElement)) return null;
+			try {
+				for (const candidate of root.querySelectorAll('div[data-window-drag] > button:not([disabled])')) {
+					const parent = candidate.parentElement;
+					if (parent instanceof HTMLElement && isElementVisible(parent) && isSidebarDragToggle(candidate) && isElementVisible(candidate)) {
+						return candidate;
+					}
+				}
+			} catch {
+				return null;
+			}
+			return null;
+		}
+
+		/**
 		 * Find the first visible focusable descendant inside a container.
 		 * @param container - root element to search.
 		 * @returns the first focusable HTMLElement, or null.
@@ -629,6 +711,17 @@ window.__ModuleLoader__.load({
 		const HIDE_BRAND_MODES = ['auto', 'always', 'never'];
 
 		/**
+		 * Check whether the host is running inside the Windows custom titlebar
+		 * shell (whose `position: fixed` sidebar toggles stay mounted inside
+		 * `SidebarRoot` even when collapsed).
+		 * @returns true on the Windows custom titlebar shell.
+		 */
+		function isWindowsTitlebar() {
+			const root = typeof document !== 'undefined' ? document.documentElement : null;
+			return root !== null && root !== undefined && typeof root.hasAttribute === 'function' && root.hasAttribute('data-windows-titlebar');
+		}
+
+		/**
 		 * Check whether the host is running inside a desktop shell whose own
 		 * window chrome owns the sidebar toggle and brand row (macOS darwin or
 		 * Windows custom titlebar).
@@ -637,7 +730,7 @@ window.__ModuleLoader__.load({
 		function isDesktopShell() {
 			const root = typeof document !== 'undefined' ? document.documentElement : null;
 			if (root === null || root === undefined) return false;
-			return root.dataset?.platform === 'darwin' || (typeof root.hasAttribute === 'function' && root.hasAttribute('data-windows-titlebar'));
+			return root.dataset?.platform === 'darwin' || isWindowsTitlebar();
 		}
 
 		/**
@@ -719,8 +812,8 @@ window.__ModuleLoader__.load({
 		 * Rendering an element (not null) keeps the slots' shipped fallbacks
 		 * from applying. The name occupant carries a marker class so the
 		 * leftover identity button (which contains the name slot, unlike the
-		 * collapsed rail's mark badge) can be neutralized with a plain
-		 * single-level :has() selector.
+		 * collapsed rail's mark badge) can be removed from flow and the Web
+		 * drag row collapsed onto the New Session row via `:has()`.
 		 * @returns an empty, non-interactive placeholder.
 		 */
 		function EmptyBrandMark() {
@@ -907,15 +1000,21 @@ window.__ModuleLoader__.load({
 						const root = sidebarRootElement(frame);
 						if (fullyHidden) {
 							clearCoveredInert();
+							const windowsTitlebar = isWindowsTitlebar();
+							if (windowsTitlebar) clearSidebarInert();
+							else if (inertSidebar !== null && inertSidebar !== root) clearSidebarInert();
 							if (manageFocus && document.querySelector(MODAL_SEL) === null) {
 								const active = document.activeElement;
 								const focusInSidebar = root instanceof HTMLElement && active instanceof Node && root.contains(active);
 								if (focusInSidebar || active === null || active === document.body || isMobile()) {
-									visibleReopenToggle(frame)?.focus({ preventScroll: true });
+									const leading = !frame.hasAttribute('data-rightbar-fullscreen') ? frame.querySelector('[data-shell-leading]') : null;
+									const reopen = visibleReopenToggle(frame)
+										?? (windowsTitlebar ? visibleSidebarDragToggle(root) : null)
+										?? (leading instanceof HTMLElement && isElementVisible(leading) ? firstFocusableElement(leading) : null);
+									reopen?.focus({ preventScroll: true });
 								}
 							}
-							if (inertSidebar !== null && inertSidebar !== root) clearSidebarInert();
-							if (root instanceof HTMLElement) {
+							if (!windowsTitlebar && root instanceof HTMLElement) {
 								root.inert = true;
 								root.setAttribute('aria-hidden', 'true');
 								inertSidebar = root;
@@ -923,7 +1022,7 @@ window.__ModuleLoader__.load({
 						} else if (mobileDrawerOpen) {
 							clearSidebarInert();
 							if (manageFocus && root instanceof HTMLElement) {
-								const target = firstFocusableElement(root) ?? root;
+								const target = visibleSidebarDragToggle(root) ?? firstFocusableElement(root) ?? root;
 								if (target === root && !root.hasAttribute('tabindex')) root.setAttribute('tabindex', '-1');
 								target.focus({ preventScroll: true });
 							}

@@ -161,9 +161,11 @@ window.__ModuleLoader__.load({
 		 *   and resize/orientation change.
 		 * - Row 3 gives the active section 100% width with a crisp top divider,
 		 *   safe-area bottom/inline padding, reclaimed general-row text padding
-		 *   (`:has(> div)`), stacked `FontFamilyRow` inputs, non-primitive
-		 *   horizontal `[role="tablist"]` bars (excluding `SegmentedControl` /
-		 *   `Tabs` with `> span[aria-hidden="true"]` indicators), wrappable
+		 *   (`:has(> div)`), a single-row 3-column compact tile grid for
+		 *   `AppearanceRow` (`div:has(> button[aria-pressed])`), stacked
+		 *   `FontFamilyRow` inputs, non-primitive horizontal `[role="tablist"]`
+		 *   bars (excluding `SegmentedControl` / `Tabs` with
+		 *   `> span[aria-hidden="true"]` indicators), wrappable
 		 *   `PluginInventory` group headers, and tightened `ModelsSection`
 		 *   cards with two-row model editing below 520px.
 		 */
@@ -174,6 +176,7 @@ window.__ModuleLoader__.load({
 		const WEB_WIDE_EMPTY_DRAG_SEL = `${WEB_WIDE_DRAG_SEL}:has(.shide-empty-name)`;
 		const WEB_WIDE_COMPACT_NEW_SESSION_SEL = `${WEB_WIDE_EMPTY_DRAG_SEL} + button`;
 		const SETTINGS_MODAL_SEL = '[role="dialog"][data-shortcut-modal="settings"]';
+		const SETTINGS_APPEARANCE_ROW_SEL = `${SETTINGS_MODAL_SEL} [data-slot="settings.general.item"] div:has(> button[aria-pressed])`;
 		const SETTINGS_PLAIN_TABLIST_SEL = `${SETTINGS_MODAL_SEL} [role="tablist"]:not(:has(> span[aria-hidden="true"]))`;
 		const SETTINGS_PLUGIN_GROUP_ROW_SEL = `${SETTINGS_MODAL_SEL} [data-slot="settings.plugins.tab"] div:has(> button[aria-expanded][aria-controls] + div)`;
 		const SETTINGS_MODEL_CARD_SEL = `${SETTINGS_MODAL_SEL} li:has(> [data-slot="settings.models.provider-card"])`;
@@ -220,6 +223,9 @@ window.__ModuleLoader__.load({
 			`${SETTINGS_MODAL_SEL} > nav > div:last-child > button > span{flex:none;overflow:visible;text-overflow:clip}`,
 			`${SETTINGS_MODAL_SEL} > nav + div > div:last-child{box-sizing:border-box;grid-column:1/-1;grid-row:3;min-width:0;min-height:0;border-top:.5px solid var(--dsw-alias-border-l2);padding:12px max(16px,env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));overflow-y:auto;overscroll-behavior:contain}`,
 			`${SETTINGS_MODAL_SEL} [data-slot="settings.general.item"] > div > div:first-child:not(:last-child):has(> div),${SETTINGS_MODAL_SEL} [data-slot="settings.general.item"] > div > div > div:first-child:not(:last-child):has(> div),${SETTINGS_MODAL_SEL} [data-slot="settings.general.item"] > div > div > div > div:first-child:not(:last-child):has(> div){padding-right:0}`,
+			`${SETTINGS_APPEARANCE_ROW_SEL}{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}`,
+			`${SETTINGS_APPEARANCE_ROW_SEL} > button[aria-pressed]{box-sizing:border-box;min-width:0;width:100%;padding:12px 8px;font-size:13px;line-height:20px;text-align:center;overflow-wrap:break-word}`,
+			`${SETTINGS_APPEARANCE_ROW_SEL} > button[aria-pressed] > svg{flex:none}`,
 			`${SETTINGS_MODAL_SEL} [data-slot="settings.general.item"] div:has(> span > input){flex-direction:column;align-items:stretch;gap:10px}`,
 			`${SETTINGS_MODAL_SEL} [data-slot="settings.general.item"] div:has(> span > input) > span:has(> input){box-sizing:border-box;flex:none;width:100%}`,
 			`${SETTINGS_PLAIN_TABLIST_SEL}{gap:16px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}`,

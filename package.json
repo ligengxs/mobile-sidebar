@@ -2,7 +2,7 @@
   "name": "mobile-sidebar",
   "version": "1.15.0",
   "private": true,
-  "description": "DeepSeek Harness Web UI plugin that frees screen space when you collapse the left sidebar and improves the sidebar and Settings experience on mobile.",
+  "description": "Collapses the left sidebar to zero width with a headerless-view reopen toggle and configurable brand hiding; on mobile (<768px) turns it into an auto-dismissing full-width drawer and reflows Settings into a single-column layout with top tabs.",
   "license": "MIT",
   "repository": {
     "type": "git",
